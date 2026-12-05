@@ -1,0 +1,31 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-white text-slate-900 antialiased dark:bg-slate-950 dark:text-slate-100;
+  /* Respect iOS safe areas when installed as a standalone PWA. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+/* Minimal markdown styling for the brief. */
+.prose-brief h1 { @apply text-xl font-semibold mt-4 mb-2; }
+.prose-brief h2 { @apply text-lg font-semibold mt-4 mb-2; }
+.prose-brief h3 { @apply text-base font-semibold mt-3 mb-1; }
+.prose-brief p { @apply my-2 leading-relaxed; }
+.prose-brief ul { @apply list-disc pl-5 my-2 space-y-1; }
+.prose-brief ol { @apply list-decimal pl-5 my-2 space-y-1; }
+.prose-brief a { @apply text-blue-600 dark:text-blue-400 underline; }
+.prose-brief code { @apply rounded bg-slate-100 dark:bg-slate-800 px-1 py-0.5 text-sm; }
+.prose-brief strong { @apply font-semibold; }

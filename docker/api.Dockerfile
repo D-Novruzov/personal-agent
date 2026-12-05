@@ -17,6 +17,8 @@ FROM deps AS build
 WORKDIR /repo
 RUN pnpm --filter @agent/db generate
 RUN pnpm build
+# Build the PWA (Vite) — it is not part of the root `tsc -b` solution.
+RUN pnpm --filter @agent/web build
 # Produce a pruned, production-only deployment of just this app.
 RUN pnpm deploy --filter=@agent/api --prod /app
 
@@ -31,6 +33,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app .
+# Bundle the built PWA; api serves it at "/" (see ServeStaticModule).
+COPY --from=build /repo/apps/web/dist ./public
+ENV WEB_DIST_PATH=/app/public
 COPY --chmod=0755 docker/api-entrypoint.sh /usr/local/bin/api-entrypoint.sh
 USER node
 EXPOSE 3000

@@ -1,0 +1,21 @@
+{
+  // Used only by the dev runner (@swc-node/register). Lives at the repo root so
+  // SWC resolves baseUrl/paths from here — i.e. the @agent/* aliases point at
+  // each library's SOURCE, giving cross-package hot reload under `node --watch`.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@agent/core": ["./libs/core/src/index.ts"],
+      "@agent/contracts": ["./libs/contracts/src/index.ts"],
+      "@agent/db": ["./libs/db/src/index.ts"],
+      "@agent/queue": ["./libs/queue/src/index.ts"],
+      "@agent/gmail/reader": ["./libs/gmail/src/reader.ts"],
+      "@agent/gmail/sender": ["./libs/gmail/src/sender.ts"],
+      "@agent/market": ["./libs/market/src/index.ts"]
+    }
+  }
+}

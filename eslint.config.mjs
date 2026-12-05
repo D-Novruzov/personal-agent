@@ -25,11 +25,30 @@ const otherApp = (...names) => ({
   message: 'Services never import each other — communicate only through Postgres (jobs/actions).',
 });
 
+// apps/web is a browser bundle: it may import ONLY @agent/contracts (shared
+// zod schemas/types). It must never reach into server-only libs or adapters.
+const WEB_FORBIDDEN = {
+  group: [
+    '@agent/core',
+    '@agent/core/*',
+    '@agent/db',
+    '@agent/db/*',
+    '@agent/queue',
+    '@agent/queue/*',
+    '@agent/gmail',
+    '@agent/gmail/*',
+    '@agent/market',
+    '@agent/market/*',
+  ],
+  message: 'apps/web may import only @agent/contracts — never server libs or adapters.',
+};
+
 export default [
   {
     ignores: [
       '**/node_modules/**',
       '**/dist/**',
+      '**/dev-dist/**',
       'libs/db/src/generated/**',
       'libs/db/prisma/migrations/**',
       '**/*.d.ts',
@@ -87,6 +106,31 @@ export default [
     files: ['apps/sender/**/*.ts'],
     rules: {
       'no-restricted-imports': ['error', { patterns: [otherApp('@agent/api', '@agent/worker')] }],
+    },
+  },
+
+  // web: browser app (tsx + DOM globals). Boundary: @agent/contracts only.
+  {
+    files: ['apps/web/**/*.{ts,tsx}'],
+    ignores: ['apps/web/dist/**', 'apps/web/dev-dist/**'],
+    languageOptions: {
+      parser: tsparser,
+      parserOptions: {
+        ecmaVersion: 2022,
+        sourceType: 'module',
+        ecmaFeatures: { jsx: true },
+      },
+      globals: { ...globals.browser, ...globals.serviceworker },
+    },
+    plugins: { '@typescript-eslint': tseslint },
+    rules: {
+      'no-unused-vars': 'off',
+      '@typescript-eslint/no-unused-vars': [
+        'error',
+        { argsIgnorePattern: '^_', varsIgnorePattern: '^_' },
+      ],
+      '@typescript-eslint/no-explicit-any': 'off',
+      'no-restricted-imports': ['error', { patterns: [WEB_FORBIDDEN] }],
     },
   },
 

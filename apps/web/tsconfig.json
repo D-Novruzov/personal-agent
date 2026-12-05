@@ -1,0 +1,36 @@
+{
+  // Standalone config (does NOT extend tsconfig.base.json): the web app is an
+  // ESM/DOM bundle built by Vite, not part of the root `tsc -b` solution.
+  "compilerOptions": {
+    "target": "ES2022",
+    "useDefineForClassFields": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "types": ["vite/client", "vite-plugin-pwa/client"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+
+    "baseUrl": ".",
+    "paths": {
+      // Resolve the shared contract straight from source — no build step, and
+      // the ESLint boundary (apps/web → @agent/contracts only) still applies.
+      "@agent/contracts": ["../../libs/contracts/src/index.ts"]
+    }
+  },
+  "include": ["src"]
+}

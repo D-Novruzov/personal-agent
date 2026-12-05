@@ -1,0 +1,228 @@
+import type { ApiClient } from './client';
+import type {
+  Action,
+  ActionStatus,
+  Brief,
+  ChatHandlers,
+  Deadline,
+  DeadlineStatus,
+  EmailActionPayload,
+  HealthResponse,
+  PushSubscriptionDto,
+  RunBriefResponse,
+  Settings,
+  WatchlistItem,
+} from './types';
+import type { ChatRequest } from '@agent/contracts';
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const nowIso = () => new Date().toISOString();
+const inDays = (d: number) => new Date(Date.now() + d * 86_400_000).toISOString();
+
+const SAMPLE_BRIEF = `# Morning brief
+
+**Markets** (your watchlist movers)
+- **NVDA** 2.1% — holding above its 50-day average; no news flagged.
+- **AVGO** -3.4% — crossed your drop alert after soft networking guidance.
+- **MU** -1.2% — memory pricing chatter; nothing actionable yet.
+
+**University**
+- New email from **Prof. Lindqvist** about the *Distributed Systems* project
+  deadline — a draft reply is waiting in **Approvals**.
+
+**Today**
+- 2 deadlines inside your warning window (see Deadlines).
+`;
+
+/**
+ * In-memory adapter used by default (VITE_API_MODE=mock). Realistic data so the
+ * whole UI is exercisable with no backend. State mutates within a session so
+ * approve/edit/add actually change what you see.
+ */
+export class MockApiClient implements ApiClient {
+  private brief: Brief = { content: SAMPLE_BRIEF, createdAt: nowIso() };
+
+  private actions: Action[] = [
+    {
+      id: 'act_personal_1',
+      type: 'SEND_EMAIL',
+      account: 'PERSONAL',
+      status: 'PENDING',
+      createdAt: nowIso(),
+      payload: {
+        to: ['recruiter@acme-careers.com'],
+        subject: 'Re: Senior Engineer role — availability',
+        body: 'Hi Dana,\n\nThanks for reaching out. I am open to a quick call next week — Tuesday or Wednesday afternoon works well. Could you share the team and comp range?\n\nBest,\nDavit',
+      },
+    },
+    {
+      id: 'act_university_1',
+      type: 'SEND_EMAIL',
+      account: 'UNIVERSITY',
+      status: 'PENDING',
+      createdAt: nowIso(),
+      payload: {
+        to: ['a.lindqvist@uni.example.edu'],
+        cc: ['teammate@uni.example.edu'],
+        subject: 'Distributed Systems project — draft submission',
+        body: 'Dear Prof. Lindqvist,\n\nPlease find our draft design attached. We would appreciate feedback on the consistency model before the final deadline.\n\nKind regards,\nDavit',
+        replyThreadId: 'thread_ds_project',
+      },
+    },
+  ];
+
+  private watchlist: WatchlistItem[] = [
+    { ticker: 'NVDA', dropAlertPct: 5 },
+    { ticker: 'AVGO', dropAlertPct: 3 },
+    { ticker: 'MU' },
+    { ticker: 'AAPL' },
+    { ticker: 'MSFT' },
+    { ticker: 'GOOGL' },
+    { ticker: 'AMZN' },
+    { ticker: 'META' },
+    { ticker: 'TSLA', dropAlertPct: 8 },
+    { ticker: 'AMD' },
+    { ticker: 'TSM' },
+    { ticker: 'ASML' },
+    { ticker: 'SMCI', dropAlertPct: 10 },
+  ];
+
+  private deadlines: Deadline[] = [
+    {
+      id: 'dl_1',
+      title: 'Distributed Systems — final report',
+      dueAt: inDays(2),
+      account: 'UNIVERSITY',
+      status: 'UPCOMING',
+    },
+    {
+      id: 'dl_2',
+      title: 'Renew apartment insurance',
+      dueAt: inDays(5),
+      account: 'PERSONAL',
+      status: 'UPCOMING',
+    },
+    {
+      id: 'dl_3',
+      title: 'Submit conference travel reimbursement',
+      dueAt: inDays(9),
+      account: 'UNIVERSITY',
+      status: 'UPCOMING',
+    },
+  ];
+
+  private settings: Settings = {
+    briefTime: '07:30',
+    briefDays: [1, 2, 3, 4, 5],
+    alertDropPctDefault: 5,
+    deadlineWarningHours: 72,
+    voiceLanguage: 'en-US',
+  };
+
+  async getLatestBrief(): Promise<Brief> {
+    await sleep(120);
+    return this.brief;
+  }
+
+  async runBrief(): Promise<RunBriefResponse> {
+    await sleep(400);
+    this.brief = { content: SAMPLE_BRIEF, createdAt: nowIso() };
+    return { jobId: `job_${Math.random().toString(36).slice(2, 10)}` };
+  }
+
+  async chat(req: ChatRequest, handlers: ChatHandlers, signal?: AbortSignal): Promise<void> {
+    // Fake a tool call, then stream an answer token by token.
+    await sleep(200);
+    if (signal?.aborted) return;
+    handlers.onTool('search_email', 'start');
+    await sleep(500);
+    handlers.onTool('search_email', 'done');
+
+    const answer =
+      `You asked: "${req.message}". ` +
+      `I found one unread university email from Prof. Lindqvist about the Distributed Systems deadline. ` +
+      `A draft reply is waiting in Approvals for you to review and send.`;
+    for (const token of answer.split(/(\s+)/)) {
+      if (signal?.aborted) return;
+      handlers.onToken(token);
+      await sleep(30);
+    }
+    handlers.onDone(req.sessionId ?? `sess_${Math.random().toString(36).slice(2, 8)}`);
+  }
+
+  async listActions(status: ActionStatus): Promise<Action[]> {
+    await sleep(100);
+    return this.actions.filter((a) => a.status === status);
+  }
+
+  async updateAction(id: string, payload: EmailActionPayload): Promise<Action> {
+    const action = this.mustFindAction(id);
+    if (action.status !== 'PENDING') throw new Error('can only edit PENDING actions');
+    action.payload = payload;
+    return action;
+  }
+
+  async approveAction(id: string): Promise<void> {
+    this.mustFindAction(id).status = 'APPROVED';
+  }
+
+  async rejectAction(id: string): Promise<void> {
+    this.mustFindAction(id).status = 'REJECTED';
+  }
+
+  async getSettings(): Promise<Settings> {
+    await sleep(80);
+    return this.settings;
+  }
+
+  async updateSettings(settings: Settings): Promise<Settings> {
+    this.settings = settings;
+    return this.settings;
+  }
+
+  async getWatchlist(): Promise<WatchlistItem[]> {
+    await sleep(80);
+    return this.watchlist;
+  }
+
+  async addWatchlistItem(item: WatchlistItem): Promise<WatchlistItem[]> {
+    const ticker = item.ticker.toUpperCase();
+    this.watchlist = [
+      ...this.watchlist.filter((w) => w.ticker !== ticker),
+      { ...item, ticker },
+    ];
+    return this.watchlist;
+  }
+
+  async removeWatchlistItem(ticker: string): Promise<WatchlistItem[]> {
+    this.watchlist = this.watchlist.filter((w) => w.ticker !== ticker);
+    return this.watchlist;
+  }
+
+  async getDeadlines(): Promise<Deadline[]> {
+    await sleep(80);
+    return [...this.deadlines].sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+  }
+
+  async updateDeadline(id: string, status: DeadlineStatus): Promise<Deadline> {
+    const dl = this.deadlines.find((d) => d.id === id);
+    if (!dl) throw new Error(`deadline not found: ${id}`);
+    dl.status = status;
+    return dl;
+  }
+
+  async subscribePush(_subscription: PushSubscriptionDto): Promise<void> {
+    await sleep(100);
+    // No-op in mock mode: pretend the subscription was stored.
+  }
+
+  async getHealth(): Promise<HealthResponse> {
+    return { status: 'ok', db: 'up' };
+  }
+
+  private mustFindAction(id: string): Action {
+    const action = this.actions.find((a) => a.id === id);
+    if (!action) throw new Error(`action not found: ${id}`);
+    return action;
+  }
+}

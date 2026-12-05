@@ -3,3 +3,4 @@ export * from './env';
 export * from './jobs';
 export * from './actions';
 export * from './dto';
+export * from './web';
