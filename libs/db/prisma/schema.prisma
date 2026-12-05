@@ -1,0 +1,107 @@
+// Personal-agent data model. Tables are snake_case via @@map.
+// pg-boss manages its own "pgboss" schema at runtime — it is intentionally
+// NOT modelled here.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-arm64-openssl-3.0.x", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AccountKind {
+  PERSONAL
+  UNIVERSITY
+}
+
+enum DeadlineSource {
+  EMAIL
+  MANUAL
+}
+
+enum DeadlineStatus {
+  OPEN
+  DONE
+  DISMISSED
+}
+
+enum ActionType {
+  SEND_EMAIL
+}
+
+enum ActionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SENT
+  FAILED
+}
+
+enum JobRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("settings")
+}
+
+model WatchlistItem {
+  ticker       String   @id
+  dropAlertPct Decimal? @map("drop_alert_pct")
+  addedAt      DateTime @default(now()) @map("added_at")
+
+  @@map("watchlist_items")
+}
+
+model Deadline {
+  id          String         @id @default(uuid()) @db.Uuid
+  title       String
+  dueAt       DateTime       @map("due_at")
+  source      DeadlineSource
+  account     AccountKind?
+  sourceMsgId String?        @unique @map("source_msg_id")
+  status      DeadlineStatus @default(OPEN)
+
+  @@map("deadlines")
+}
+
+model Action {
+  id        String       @id @default(uuid()) @db.Uuid
+  type      ActionType
+  account   AccountKind
+  payload   Json
+  status    ActionStatus @default(PENDING)
+  error     String?
+  createdAt DateTime     @default(now()) @map("created_at")
+  decidedAt DateTime?    @map("decided_at")
+
+  @@map("actions")
+}
+
+model AlertSent {
+  alertKey String   @map("alert_key")
+  sentOn   DateTime @db.Date @map("sent_on")
+
+  @@id([alertKey, sentOn])
+  @@map("alerts_sent")
+}
+
+model JobRun {
+  id         String       @id @default(uuid()) @db.Uuid
+  jobName    String       @map("job_name")
+  startedAt  DateTime     @default(now()) @map("started_at")
+  finishedAt DateTime?    @map("finished_at")
+  status     JobRunStatus @default(RUNNING)
+  error      String?
+
+  @@map("job_runs")
+}

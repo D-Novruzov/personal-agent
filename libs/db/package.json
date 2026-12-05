@@ -1,0 +1,17 @@
+{
+  "name": "@agent/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist", "prisma"],
+  "dependencies": {
+    "@agent/core": "workspace:*",
+    "@nestjs/common": "^11.0.0",
+    "@prisma/client": "^6.1.0"
+  },
+  "devDependencies": {
+    "prisma": "^6.1.0"
+  }
+}

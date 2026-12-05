@@ -1,0 +1,16 @@
+{
+  // Solution-style root config: no files of its own, just references.
+  // `pnpm build` -> `tsc -b` walks these in dependency order.
+  "files": [],
+  "references": [
+    { "path": "libs/core" },
+    { "path": "libs/contracts" },
+    { "path": "libs/db" },
+    { "path": "libs/queue" },
+    { "path": "libs/gmail" },
+    { "path": "libs/market" },
+    { "path": "apps/api" },
+    { "path": "apps/worker" },
+    { "path": "apps/sender" }
+  ]
+}

@@ -1,0 +1,69 @@
+import type { AccountKind } from './accounts';
+import type {
+  Action,
+  ActionStatus,
+  ActionType,
+  Deadline,
+  DeadlineSource,
+  DeadlineStatus,
+  JobRun,
+  JobRunStatus,
+  Setting,
+  WatchlistItem,
+} from './domain';
+
+export interface NewAction {
+  type: ActionType;
+  account: AccountKind;
+  payload: unknown;
+}
+
+export interface ActionRepository {
+  create(data: NewAction): Promise<Action>;
+  findById(id: string): Promise<Action | null>;
+  listByStatus(status: ActionStatus): Promise<Action[]>;
+  updateStatus(
+    id: string,
+    status: ActionStatus,
+    opts?: { error?: string | null; decidedAt?: Date },
+  ): Promise<Action>;
+}
+
+export interface NewDeadline {
+  title: string;
+  dueAt: Date;
+  source: DeadlineSource;
+  account?: AccountKind | null;
+  sourceMsgId?: string | null;
+}
+
+export interface DeadlineRepository {
+  create(data: NewDeadline): Promise<Deadline>;
+  findById(id: string): Promise<Deadline | null>;
+  findBySourceMsgId(sourceMsgId: string): Promise<Deadline | null>;
+  listOpen(): Promise<Deadline[]>;
+  updateStatus(id: string, status: DeadlineStatus): Promise<Deadline>;
+}
+
+export interface NewWatchlistItem {
+  ticker: string;
+  dropAlertPct?: number | null;
+}
+
+export interface WatchlistRepository {
+  list(): Promise<WatchlistItem[]>;
+  add(item: NewWatchlistItem): Promise<WatchlistItem>;
+  remove(ticker: string): Promise<void>;
+}
+
+export interface SettingsRepository {
+  get(key: string): Promise<Setting | null>;
+  set(key: string, value: unknown): Promise<Setting>;
+  all(): Promise<Setting[]>;
+}
+
+/** Records lifecycle of scheduled/handled jobs; used by {@link ScheduledJob}. */
+export interface JobRunRepository {
+  start(jobName: string): Promise<JobRun>;
+  finish(id: string, status: Exclude<JobRunStatus, 'RUNNING'>, error?: string | null): Promise<JobRun>;
+}

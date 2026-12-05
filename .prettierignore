@@ -1,0 +1,5 @@
+node_modules
+dist
+libs/db/src/generated
+pnpm-lock.yaml
+libs/db/prisma/migrations

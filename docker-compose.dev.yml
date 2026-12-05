@@ -1,0 +1,10 @@
+# Dev-only overlay: publishes Postgres to the host loopback so you can run
+# the apps locally (pnpm dev:*) against the containerised database.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
+#
+# Never use this overlay in production — it exposes the database port.
+services:
+  postgres:
+    ports:
+      - '127.0.0.1:5432:5432'

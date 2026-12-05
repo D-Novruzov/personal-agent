@@ -1,0 +1,21 @@
+{
+  "name": "@agent/gmail",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "exports": {
+    "./reader": {
+      "types": "./dist/reader.d.ts",
+      "default": "./dist/reader.js"
+    },
+    "./sender": {
+      "types": "./dist/sender.d.ts",
+      "default": "./dist/sender.js"
+    }
+  },
+  "files": ["dist"],
+  "dependencies": {
+    "@agent/core": "workspace:*",
+    "@nestjs/common": "^11.0.0"
+  }
+}

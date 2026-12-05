@@ -1,0 +1,12 @@
+{
+  "name": "@agent/contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": ["dist"],
+  "dependencies": {
+    "zod": "^3.24.1"
+  }
+}

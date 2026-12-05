@@ -1,0 +1,69 @@
+# Full stack: three services + Postgres, one internal network.
+# Services never talk to each other directly — only through Postgres
+# (pg-boss job queue + actions table with LISTEN/NOTIFY).
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    env_file: .env.db
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - internal
+    # No published ports: only reachable from the internal network.
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: docker/api.Dockerfile
+    restart: unless-stopped
+    env_file: .env.app
+    ports:
+      # Bound to loopback only; a reverse proxy terminates TLS in front.
+      - '127.0.0.1:3000:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - internal
+
+  worker:
+    build:
+      context: .
+      dockerfile: docker/worker.Dockerfile
+    restart: unless-stopped
+    env_file: .env.worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        # api applies migrations on start; wait for it to come up first.
+        condition: service_started
+    networks:
+      - internal
+
+  sender:
+    build:
+      context: .
+      dockerfile: docker/sender.Dockerfile
+    restart: unless-stopped
+    env_file: .env.sender
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_started
+    networks:
+      - internal
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  pgdata:

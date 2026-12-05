@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "Node16",
+    "moduleResolution": "Node16",
+    "lib": ["ES2022"],
+    "types": ["node"],
+
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    "paths": {
+      "@agent/core": ["./libs/core/src/index.ts"],
+      "@agent/contracts": ["./libs/contracts/src/index.ts"],
+      "@agent/db": ["./libs/db/src/index.ts"],
+      "@agent/queue": ["./libs/queue/src/index.ts"],
+      "@agent/gmail/reader": ["./libs/gmail/src/reader.ts"],
+      "@agent/gmail/sender": ["./libs/gmail/src/sender.ts"],
+      "@agent/market": ["./libs/market/src/index.ts"]
+    }
+  }
+}
