@@ -22,7 +22,10 @@ FROM deps AS build
 WORKDIR /repo
 RUN pnpm --filter @agent/db exec prisma generate
 RUN pnpm build
-RUN pnpm --filter @agent/web build
+# The PWA served by the agent always talks to the real API (dev default is mock).
+# VITE_* values are public and baked into the bundle at build time.
+ARG VITE_VAPID_PUBLIC_KEY=
+RUN VITE_API_MODE=http VITE_VAPID_PUBLIC_KEY=$VITE_VAPID_PUBLIC_KEY pnpm --filter @agent/web build
 RUN pnpm deploy --filter=@agent/agent-app --prod /app
 # The deployed @agent/db copy needs its own generated Prisma client.
 RUN cd /app && "$(readlink -f node_modules/@agent/db)/node_modules/.bin/prisma" generate --schema "$(readlink -f node_modules/@agent/db)/prisma/schema.prisma"
