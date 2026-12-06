@@ -11,9 +11,15 @@
     "./sender": {
       "types": "./dist/sender.d.ts",
       "default": "./dist/sender.js"
+    },
+    "./tokens": {
+      "types": "./dist/tokens.d.ts",
+      "default": "./dist/tokens.js"
     }
   },
-  "files": ["dist"],
+  "files": [
+    "dist"
+  ],
   "dependencies": {
     "@agent/core": "workspace:*",
     "@nestjs/common": "^11.0.0"

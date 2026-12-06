@@ -3,8 +3,10 @@ import tsconfigPaths from 'vite-tsconfig-paths';
 
 // vite-tsconfig-paths makes the @agent/* aliases from tsconfig.base.json
 // resolve to the libraries' source during tests — no build step required.
+// Use the base config for every file: the per-package tsconfigs exclude
+// *.spec.ts, which would make specs fall back to the built dist/.
 export default defineConfig({
-  plugins: [tsconfigPaths()],
+  plugins: [tsconfigPaths({ projects: ['./tsconfig.base.json'] })],
   test: {
     globals: true,
     environment: 'node',

@@ -53,3 +53,27 @@ export interface JobRun {
   status: JobRunStatus;
   error: string | null;
 }
+
+/**
+ * A brief topic — first-class config, not code. The morning brief iterates
+ * over enabled topics; adding a row adds a section with no code change.
+ */
+export interface Topic {
+  id: string;
+  name: string;
+  enabled: boolean;
+  /** Skill(s) the agent should use for this topic, e.g. "stock-research". */
+  skill: string;
+  /** Free-text guidance appended to the run prompt for this topic. */
+  instructions: string;
+  /** Tool names (short form, e.g. "get_quote") this topic may use. */
+  allowedTools: string[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** The latest brief. Only one row is ever kept (upserted). */
+export interface Brief {
+  content: string;
+  createdAt: Date;
+}

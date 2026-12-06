@@ -1,6 +1,6 @@
-# Full stack: three services + Postgres, one internal network.
-# Services never talk to each other directly — only through Postgres
-# (pg-boss job queue + actions table with LISTEN/NOTIFY).
+# Full stack: scheduler + agent + Postgres on one internal network.
+# Containers never call each other — they communicate only through Postgres
+# (pg-boss jobs + the actions table).
 services:
   postgres:
     image: postgres:17
@@ -17,49 +17,53 @@ services:
       timeout: 5s
       retries: 10
 
-  api:
+  agent:
     build:
       context: .
-      dockerfile: docker/api.Dockerfile
+      dockerfile: docker/agent.Dockerfile
     restart: unless-stopped
-    env_file: .env.app
+    env_file: .env.agent
     ports:
-      # Bound to loopback only; a reverse proxy terminates TLS in front.
+      # Loopback only; reached from your devices via Tailscale.
       - '127.0.0.1:3000:3000'
     depends_on:
       postgres:
         condition: service_healthy
     networks:
       - internal
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
 
-  worker:
+  scheduler:
     build:
       context: .
-      dockerfile: docker/worker.Dockerfile
+      dockerfile: docker/scheduler.Dockerfile
     restart: unless-stopped
-    env_file: .env.worker
+    env_file: .env.scheduler
     depends_on:
       postgres:
         condition: service_healthy
-      api:
-        # api applies migrations on start; wait for it to come up first.
-        condition: service_started
-    networks:
-      - internal
-
-  sender:
-    build:
-      context: .
-      dockerfile: docker/sender.Dockerfile
-    restart: unless-stopped
-    env_file: .env.sender
-    depends_on:
-      postgres:
+      agent:
+        # The agent applies migrations on start.
         condition: service_healthy
-      api:
-        condition: service_started
     networks:
       - internal
+    healthcheck:
+      # PID 1 is the node process; it exits (and restarts) on fatal errors.
+      test: ['CMD-SHELL', 'kill -0 1']
+      interval: 60s
+      timeout: 5s
+      retries: 3
 
 networks:
   internal:

@@ -30,8 +30,8 @@ export interface MarketSnapshot {
   at: Date;
 }
 
-/** READ-only market data port. Implemented by the Finnhub adapter. */
-export interface MarketDataProvider {
+/** READ-only market data port (MARKET_DATA). Implemented by FinnhubMarketData. */
+export interface MarketData {
   getQuote(symbol: string): Promise<Quote>;
   getCompanyNews(symbol: string, from: Date, to: Date): Promise<CompanyNewsItem[]>;
   getEarningsCalendar(from: Date, to: Date): Promise<EarningsEvent[]>;

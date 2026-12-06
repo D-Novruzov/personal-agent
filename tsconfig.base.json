@@ -29,6 +29,8 @@
       "@agent/queue": ["./libs/queue/src/index.ts"],
       "@agent/gmail/reader": ["./libs/gmail/src/reader.ts"],
       "@agent/gmail/sender": ["./libs/gmail/src/sender.ts"],
+      "@agent/gmail/tokens": ["./libs/gmail/src/tokens.ts"],
+      "@agent/agent": ["./libs/agent/src/index.ts"],
       "@agent/market": ["./libs/market/src/index.ts"]
     }
   }

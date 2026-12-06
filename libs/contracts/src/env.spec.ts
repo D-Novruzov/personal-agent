@@ -1,16 +1,45 @@
 import { describe, expect, it } from 'vitest';
-import { readEnvSchema, senderEnvSchema, validateEnv } from './env';
+import { agentEnvSchema, schedulerEnvSchema, validateEnv } from './env';
+
+const fullAgentEnv = {
+  DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
+  CLAUDE_CODE_OAUTH_TOKEN: 'x',
+  GOOGLE_CLIENT_ID: 'x',
+  GOOGLE_CLIENT_SECRET: 'x',
+  GMAIL_PERSONAL_READ_REFRESH_TOKEN: 'x',
+  GMAIL_UNIVERSITY_READ_REFRESH_TOKEN: 'x',
+  GMAIL_PERSONAL_SEND_REFRESH_TOKEN: 'x',
+  GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: 'x',
+  FINNHUB_API_KEY: 'x',
+};
 
 describe('env validation', () => {
-  it('rejects a missing DATABASE_URL', () => {
-    expect(() => validateEnv(readEnvSchema, {})).toThrowError(/DATABASE_URL/);
-    expect(() => validateEnv(senderEnvSchema, {})).toThrowError(/DATABASE_URL/);
+  it('scheduler needs only DATABASE_URL', () => {
+    expect(() => validateEnv(schedulerEnvSchema, {})).toThrowError(/DATABASE_URL/);
+    expect(validateEnv(schedulerEnvSchema, { DATABASE_URL: 'postgresql://x' }).DATABASE_URL).toBe(
+      'postgresql://x',
+    );
   });
 
-  it('accepts a minimal config with only DATABASE_URL', () => {
-    const env = validateEnv(readEnvSchema, {
-      DATABASE_URL: 'postgresql://u:p@localhost:5432/db',
-    });
-    expect(env.DATABASE_URL).toContain('postgresql://');
+  it('agent fails fast on any missing credential', () => {
+    const { GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: _omit, ...partial } = fullAgentEnv;
+    expect(() => validateEnv(agentEnvSchema, partial)).toThrowError(
+      /GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN/,
+    );
+    expect(() => validateEnv(agentEnvSchema, fullAgentEnv)).not.toThrow();
+  });
+
+  it('agent rejects ANTHROPIC_API_KEY', () => {
+    expect(() =>
+      validateEnv(agentEnvSchema, { ...fullAgentEnv, ANTHROPIC_API_KEY: 'sk-x' }),
+    ).toThrowError(/ANTHROPIC_API_KEY must not be set/);
+  });
+
+  it('never echoes values in the error message', () => {
+    try {
+      validateEnv(agentEnvSchema, { ...fullAgentEnv, ANTHROPIC_API_KEY: 'sk-secret-value' });
+    } catch (e) {
+      expect(String(e)).not.toContain('sk-secret-value');
+    }
   });
 });

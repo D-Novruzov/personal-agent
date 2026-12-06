@@ -1,14 +1,16 @@
-# @agent/agent (placeholder)
+# libs/agent — the agent core
 
-Wrapper around the Claude Agent SDK for the chat agent. **Not implemented in M1.**
+Everything that makes this an _agent_ lives here; the apps only start runs.
 
-Planned responsibilities:
+| Piece          | File                                  | What it does                                                                                                                                               |
+| -------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AgentRunner`  | `src/runner.ts`                       | The single wrapper around the SDK's `query()`. Modes: `chat`, `scheduled`, `execute-action`.                                                               |
+| `ToolRegistry` | `src/tool-registry.ts`, `src/tools/*` | Tools with name, zod schema, description and autonomy (`read` / `write-reversible` / `gated`), exposed via an in-process MCP server (`src/mcp-server.ts`). |
+| Run profiles   | `src/run-profiles.ts`                 | Which autonomy levels (and built-ins) each mode gets.                                                                                                      |
+| Hooks          | `src/hooks/*`                         | `sendGuard` (PreToolUse), `outputPruner` (PostToolUse), send_email status (PostToolUse/Failure).                                                           |
+| Skills         | `skills/<name>/SKILL.md`              | Loaded as the local plugin `personal-agent` (`.claude-plugin/plugin.json`).                                                                                |
+| Prompts        | `prompts/*.md`                        | System prompts per mode + the researcher subagent prompt. Never inlined in code.                                                                           |
+| Subagents      | `src/agents/researcher.ts`            | Read tools + WebSearch/WebFetch, returns a short summary.                                                                                                  |
+| Auth/env       | `src/sdk-env.ts`                      | The SDK child process gets only `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME`.                                                                                 |
 
-- Own the Agent SDK client (configured with `CLAUDE_CODE_OAUTH_TOKEN`).
-- Expose the agent's tools as thin calls into the domain ports (`MailReader`,
-  `MarketDataProvider`, repositories) — never into adapters directly.
-- Produce **actions** (e.g. `SEND_EMAIL`) for human approval rather than acting
-  directly; the sender executes approved actions.
-
-No package.json yet, so pnpm/TypeScript skip this directory until the lib is
-built out in a later milestone.
+Only `apps/agent` may import this package (ESLint enforces that the scheduler can't).

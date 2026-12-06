@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
+  "references": [
+    { "path": "../../libs/core" },
+    { "path": "../../libs/contracts" },
+    { "path": "../../libs/db" },
+    { "path": "../../libs/queue" },
+    { "path": "../../libs/gmail" },
+    { "path": "../../libs/market" },
+    { "path": "../../libs/agent" }
+  ],
+  "include": ["src/**/*.ts"],
+  "exclude": ["dist", "**/*.spec.ts", "**/*.test.ts"]
+}

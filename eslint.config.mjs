@@ -4,26 +4,48 @@ import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 
 /**
- * Architecture boundaries (enforced here, see docs/architecture.md):
- *   - apps/api and apps/worker must NOT import the Gmail SEND adapter
- *     (@agent/gmail/sender) nor any other app.
- *   - no app may import another app (services never call each other).
- *   - apps/sender may use @agent/gmail/sender but no other app.
+ * Architecture boundaries (enforced here, see docs/architecture.md and CLAUDE.md):
+ *   - apps never import each other (services talk only through Postgres).
+ *   - apps/scheduler must NOT import libs/agent, the Gmail adapters or the
+ *     market adapter: it holds no Claude/Gmail/market credentials and only
+ *     enqueues jobs.
  *   - libs/core imports nothing (no sibling libs, no app).
+ *   - libs/agent depends on ports (libs/core) only — never on concrete adapters.
+ *   - apps/web imports only @agent/contracts.
  *
- * To see a violation fail, add `import '@agent/gmail/sender';` to
- * apps/api/src/app.module.ts and run `pnpm lint` (see README).
+ * To see a violation fail, add `import '@agent/agent';` to
+ * apps/scheduler/src/app.module.ts and run `pnpm lint` (see README).
  */
 
-const SEND_ADAPTER = {
-  group: ['@agent/gmail/sender', '@agent/gmail/sender/*'],
+const APPS = ['@agent/agent-app', '@agent/scheduler-app', '@agent/web'];
+const otherApps = (self) => ({
+  group: APPS.filter((n) => n !== self).flatMap((n) => [n, `${n}/*`]),
   message:
-    'The Gmail SEND adapter is only allowed in apps/sender. api/worker hold READ tokens only.',
-};
-const otherApp = (...names) => ({
-  group: names.flatMap((n) => [n, `${n}/*`]),
-  message: 'Services never import each other — communicate only through Postgres (jobs/actions).',
+    'Services never import each other — communicate only through Postgres (pg-boss jobs, actions table).',
 });
+const SCHEDULER_FORBIDDEN = {
+  group: [
+    '@agent/agent',
+    '@agent/agent/*',
+    '@agent/gmail',
+    '@agent/gmail/*',
+    '@agent/market',
+    '@agent/market/*',
+  ],
+  message:
+    'apps/scheduler only enqueues jobs: no agent core, no Gmail adapters, no market adapter (it holds no such credentials).',
+};
+const ADAPTERS = {
+  group: [
+    '@agent/gmail',
+    '@agent/gmail/*',
+    '@agent/market',
+    '@agent/market/*',
+    '@agent/db',
+    '@agent/db/*',
+  ],
+  message: 'libs/agent depends on ports (@agent/core) only; apps bind adapters via DI tokens.',
+};
 
 // apps/web is a browser bundle: it may import ONLY @agent/contracts (shared
 // zod schemas/types). It must never reach into server-only libs or adapters.
@@ -39,6 +61,8 @@ const WEB_FORBIDDEN = {
     '@agent/gmail/*',
     '@agent/market',
     '@agent/market/*',
+    '@agent/agent',
+    '@agent/agent/*',
   ],
   message: 'apps/web may import only @agent/contracts — never server libs or adapters.',
 };
@@ -81,31 +105,26 @@ export default [
     },
   },
 
-  // api / worker: READ side — no SEND adapter, no other app.
+  // libs/agent: ports only, no concrete adapters.
   {
-    files: ['apps/api/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: [SEND_ADAPTER, otherApp('@agent/worker', '@agent/sender')] },
-      ],
-    },
-  },
-  {
-    files: ['apps/worker/**/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        { patterns: [SEND_ADAPTER, otherApp('@agent/api', '@agent/sender')] },
-      ],
-    },
+    files: ['libs/agent/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [ADAPTERS] }] },
   },
 
-  // sender: SEND side — may use the send adapter, but not other apps.
+  // agent: HTTP API + all agent runs. May use every adapter, but no other app.
   {
-    files: ['apps/sender/**/*.ts'],
+    files: ['apps/agent/**/*.ts'],
+    rules: { 'no-restricted-imports': ['error', { patterns: [otherApps('@agent/agent-app')] }] },
+  },
+
+  // scheduler: cron + enqueue only.
+  {
+    files: ['apps/scheduler/**/*.ts'],
     rules: {
-      'no-restricted-imports': ['error', { patterns: [otherApp('@agent/api', '@agent/worker')] }],
+      'no-restricted-imports': [
+        'error',
+        { patterns: [SCHEDULER_FORBIDDEN, otherApps('@agent/scheduler-app')] },
+      ],
     },
   },
 

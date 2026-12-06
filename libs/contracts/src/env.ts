@@ -1,39 +1,51 @@
 import { z } from 'zod';
 
-// Validate configuration at the process edge. DATABASE_URL is required now;
-// everything else is an optional placeholder until the feature that needs it
-// lands. Each service validates against its own schema at startup.
+// Configuration is validated at the process edge (ConfigModule.forRoot({ validate })).
+// Each container has its own schema and only receives the secrets it needs;
+// a missing value fails startup immediately.
 
-const common = {
-  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
-  CLAUDE_CODE_OAUTH_TOKEN: z.string().optional(),
-  GOOGLE_CLIENT_ID: z.string().optional(),
-  GOOGLE_CLIENT_SECRET: z.string().optional(),
-  VAPID_PUBLIC_KEY: z.string().optional(),
-  VAPID_PRIVATE_KEY: z.string().optional(),
-};
+const required = (name: string) => z.string().min(1, `${name} is required`);
 
-/** api / worker: Gmail READ tokens only. */
-export const readEnvSchema = z.object({
-  ...common,
-  GMAIL_PERSONAL_READ_REFRESH_TOKEN: z.string().optional(),
-  GMAIL_UNIVERSITY_READ_REFRESH_TOKEN: z.string().optional(),
-  FINNHUB_API_KEY: z.string().optional(),
+/** scheduler: cron + enqueue only. No Claude, Gmail or market credentials. */
+export const schedulerEnvSchema = z.object({
+  DATABASE_URL: required('DATABASE_URL'),
 });
 
-/** sender: Gmail SEND tokens only. */
-export const senderEnvSchema = z.object({
-  ...common,
-  GMAIL_PERSONAL_SEND_REFRESH_TOKEN: z.string().optional(),
-  GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: z.string().optional(),
-});
+/**
+ * agent: HTTP API + every agent run. Holds the Claude OAuth token, Gmail
+ * read AND send refresh tokens (send is gated by approval + sendGuard), and
+ * the market data key.
+ */
+export const agentEnvSchema = z
+  .object({
+    DATABASE_URL: required('DATABASE_URL'),
+    CLAUDE_CODE_OAUTH_TOKEN: required('CLAUDE_CODE_OAUTH_TOKEN'),
+    GOOGLE_CLIENT_ID: required('GOOGLE_CLIENT_ID'),
+    GOOGLE_CLIENT_SECRET: required('GOOGLE_CLIENT_SECRET'),
+    GMAIL_PERSONAL_READ_REFRESH_TOKEN: required('GMAIL_PERSONAL_READ_REFRESH_TOKEN'),
+    GMAIL_UNIVERSITY_READ_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_READ_REFRESH_TOKEN'),
+    GMAIL_PERSONAL_SEND_REFRESH_TOKEN: required('GMAIL_PERSONAL_SEND_REFRESH_TOKEN'),
+    GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN'),
+    FINNHUB_API_KEY: required('FINNHUB_API_KEY'),
+    // Web push is not wired yet; optional until it is.
+    VAPID_PUBLIC_KEY: z.string().optional(),
+    VAPID_PRIVATE_KEY: z.string().optional(),
+    // Auth is the Claude Code OAuth token only. An API key must never be set.
+    ANTHROPIC_API_KEY: z
+      .undefined({
+        invalid_type_error: 'ANTHROPIC_API_KEY must not be set (use CLAUDE_CODE_OAUTH_TOKEN)',
+      })
+      .optional(),
+  })
+  // Keep unrelated process env (PATH, HOME, ...) out of the typed config.
+  .strip();
 
-export type ReadEnv = z.infer<typeof readEnvSchema>;
-export type SenderEnv = z.infer<typeof senderEnvSchema>;
+export type SchedulerEnv = z.infer<typeof schedulerEnvSchema>;
+export type AgentEnv = z.infer<typeof agentEnvSchema>;
 
 /**
  * Parse and validate raw env against a schema. Throws an Error listing every
- * problem (suitable for a NestJS ConfigModule `validate` function).
+ * problem by variable NAME — values are never included in the message.
  */
 export function validateEnv<T extends z.ZodTypeAny>(schema: T, raw: unknown): z.infer<T> {
   const result = schema.safeParse(raw);

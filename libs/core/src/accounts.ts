@@ -1,10 +1,10 @@
 /**
- * Which mailbox an operation targets.
+ * Which mailbox an operation targets. Matches the Prisma `AccountKind` enum
+ * and the web contract (`accountSchema`).
  *
- * Mail adapters use the lowercase form ('personal' | 'university').
- * The database enum uses the uppercase {@link AccountKind} form.
+ * Each account has TWO Google refresh tokens: one with read scope and one
+ * with send scope (see {@link GoogleTokens}).
  */
-export type Account = 'personal' | 'university';
-
-/** Database-facing account enum (Prisma: PERSONAL | UNIVERSITY). */
 export type AccountKind = 'PERSONAL' | 'UNIVERSITY';
+
+export const ACCOUNTS: readonly AccountKind[] = ['PERSONAL', 'UNIVERSITY'];

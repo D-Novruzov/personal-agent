@@ -1,16 +1,15 @@
 import { z } from 'zod';
 
-// HTTP DTOs for the api. Responses are validated/typed through these schemas.
+// Server-only HTTP DTOs (the browser-facing contract lives in ./web).
 
 export const healthResponseSchema = z.object({
   status: z.enum(['ok', 'degraded']),
   db: z.enum(['up', 'down']),
 });
 
-export const pingResponseSchema = z.object({
-  enqueued: z.boolean(),
-  jobId: z.string().nullable(),
-});
-
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
-export type PingResponse = z.infer<typeof pingResponseSchema>;
+
+/** Query string of GET /api/actions. */
+export const listActionsQuerySchema = z.object({
+  status: z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SENT', 'FAILED']).default('PENDING'),
+});

@@ -4,8 +4,8 @@ import { PgBossQueue } from './pg-boss-queue';
 
 /**
  * Provides a single pg-boss instance, exposed two ways:
- *   - as the JOB_QUEUE port (enqueue/schedule) for api,
- *   - as the concrete PgBossQueue (adds register) for the worker.
+ *   - as the JOB_QUEUE port (enqueue/schedule),
+ *   - as the concrete PgBossQueue (adds register) for job consumers.
  * Reads DATABASE_URL from the already-validated process env.
  */
 @Global()

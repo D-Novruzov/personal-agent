@@ -1,0 +1,57 @@
+# CLAUDE.md
+
+Personal agent built on the Claude Agent SDK. Read `docs/architecture.md` before structural changes.
+
+## Layout
+
+- `apps/agent` (`@agent/agent-app`) — NestJS/Fastify HTTP API + **all** agent runs (chat SSE, brief, approvals, pg-boss consumers). The only container with a port (`127.0.0.1:3000`).
+- `apps/scheduler` (`@agent/scheduler-app`) — pg-boss cron ticks only; each tick enqueues a job (`ScheduledJob` template method) and records a `JobRun`.
+- `apps/web` — PWA; imports only `@agent/contracts`.
+- `libs/agent` — the agent core: `AgentRunner`, `ToolRegistry`, run profiles, hooks, prompts, skills, subagents.
+- `libs/core` — ports, domain types, Symbol DI tokens, pattern bases. Imports nothing.
+- `libs/contracts` — zod schemas: env, job payloads, HTTP/SSE contract.
+- `libs/db` (Prisma), `libs/queue` (pg-boss), `libs/gmail`, `libs/market` — adapters.
+
+## Architecture rules
+
+- Agent-first: never hard-code a business workflow in a controller or job consumer. Consumers only start `AgentRunner` with a mode/skill; behaviour lives in tools, skills and prompts.
+- Every run goes through `AgentRunner` (`libs/agent/src/runner.ts`). Do not call `query()` anywhere else.
+- New capability = a tool in `libs/agent/src/tools/*` with a zod schema, description and autonomy level (`read` / `write-reversible` / `gated`). Tool handlers return trimmed text, never raw payloads.
+- Prompts live in `libs/agent/prompts/*.md`; skills in `libs/agent/skills/<name>/SKILL.md`. Never inline prompts in code.
+- Topics are data (`Topic` table). Adding a topic must not need a code change.
+- Containers communicate only through Postgres (pg-boss jobs, `actions` table). No HTTP between services.
+- Ports & adapters: depend on interfaces + tokens from `libs/core`; bind adapters only in `apps/agent/src/adapters/adapters.module.ts`.
+
+## Boundaries (ESLint enforces; `pnpm lint` must pass)
+
+- Apps never import each other.
+- `apps/scheduler` must not import `@agent/agent`, `@agent/gmail/*` or `@agent/market`.
+- `libs/agent` must not import concrete adapters (`@agent/gmail`, `@agent/market`, `@agent/db`).
+- `libs/core` imports nothing from the monorepo; `apps/web` imports only `@agent/contracts`.
+
+## send_email safety (do not weaken)
+
+- `chat`: `send_email` only creates a PENDING action. `scheduled`: not available. `execute-action`: `send_email` only.
+- Approval happens only via `POST /api/actions/:id/approve` — never inferred by the agent; no tool may approve.
+- The `sendGuard` PreToolUse hook must require an exact match of every argument against the APPROVED row. Keep its tests green.
+
+## Secret rules
+
+- NEVER print, echo, cat or log any token, refresh token or the Google client secret.
+- Never read `~/.personal-agent/secrets` or real `.env*` files. Only create/edit `*.example` env files.
+- Claude auth is `CLAUDE_CODE_OAUTH_TOKEN` only. `ANTHROPIC_API_KEY` must never be set (startup fails if it is).
+- The SDK child process receives only `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME` (`libs/agent/src/sdk-env.ts`).
+- The scheduler holds no Claude/Gmail/market credentials.
+
+## Commands
+
+```bash
+pnpm lint        # ESLint incl. architecture boundaries
+pnpm test        # Vitest (no build needed)
+pnpm build       # tsc -b
+pnpm evals       # eval runner (stub)
+docker compose build
+```
+
+Tests use hand-written fakes (no mocking library) — follow `libs/agent/src/test-fakes.ts`.
+Do not push.

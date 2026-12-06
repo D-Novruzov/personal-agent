@@ -1,67 +1,65 @@
 import { describe, expect, it } from 'vitest';
 import { ScheduledJob } from './scheduled-job';
-import type { JobRun, JobRunRepository, JobRunStatus } from './index';
+import type { JobQueue, JobRun, JobRunRepository, JobRunStatus } from './index';
 
-// A fake JobRunRepository that records how run() drives it.
 class FakeJobRuns implements JobRunRepository {
   public started: string[] = [];
   public finished: Array<{ status: JobRunStatus; error: string | null }> = [];
-  private seq = 0;
 
   async start(jobName: string): Promise<JobRun> {
     this.started.push(jobName);
     return {
-      id: `run-${++this.seq}`,
+      id: 'run-1',
       jobName,
       startedAt: new Date(),
       finishedAt: null,
       status: 'RUNNING',
+      error: null,
     };
   }
 
-  async finish(_id: string, status: Exclude<JobRunStatus, 'RUNNING'>, error: string | null = null) {
+  async finish(id: string, status: Exclude<JobRunStatus, 'RUNNING'>, error: string | null = null) {
     this.finished.push({ status, error });
-    return {
-      id: _id,
-      jobName: 'x',
-      startedAt: new Date(),
-      finishedAt: new Date(),
-      status,
-      error,
-    } satisfies JobRun;
+    return { id, jobName: 'x', startedAt: new Date(), finishedAt: new Date(), status, error };
   }
 }
 
-class OkJob extends ScheduledJob {
-  constructor(runs: JobRunRepository) {
-    super('ok-job', runs);
+class FakeQueue implements JobQueue {
+  public sent: Array<{ name: string; payload: unknown }> = [];
+  constructor(private readonly fail = false) {}
+  async enqueue<T>(name: string, payload: T): Promise<string | null> {
+    if (this.fail) throw new Error('queue down');
+    this.sent.push({ name, payload });
+    return 'job-1';
   }
-  protected async execute(): Promise<void> {
-    /* succeeds */
-  }
+  async schedule(): Promise<void> {}
 }
 
-class BoomJob extends ScheduledJob {
-  constructor(runs: JobRunRepository) {
-    super('boom-job', runs);
+class TickJob extends ScheduledJob<{ n: number }> {
+  readonly name = 'tick';
+  readonly cron = '0 7 * * *';
+  readonly target = 'run-tick';
+  constructor(queue: JobQueue, runs: JobRunRepository) {
+    super(queue, runs);
   }
-  protected async execute(): Promise<void> {
-    throw new Error('kaboom');
+  protected async payload() {
+    return { n: 42 };
   }
 }
 
 describe('ScheduledJob (Template Method)', () => {
-  it('records SUCCEEDED when execute() resolves', async () => {
+  it('enqueues the target job with the payload and records SUCCEEDED', async () => {
     const runs = new FakeJobRuns();
-    await new OkJob(runs).run();
-    expect(runs.started).toEqual(['ok-job']);
+    const queue = new FakeQueue();
+    await expect(new TickJob(queue, runs).run()).resolves.toBe('job-1');
+    expect(queue.sent).toEqual([{ name: 'run-tick', payload: { n: 42 } }]);
+    expect(runs.started).toEqual(['tick']);
     expect(runs.finished).toEqual([{ status: 'SUCCEEDED', error: null }]);
   });
 
-  it('records FAILED (with the message) and rethrows when execute() throws', async () => {
+  it('records FAILED (with the message) and rethrows when enqueue fails', async () => {
     const runs = new FakeJobRuns();
-    await expect(new BoomJob(runs).run()).rejects.toThrowError('kaboom');
-    expect(runs.started).toEqual(['boom-job']);
-    expect(runs.finished).toEqual([{ status: 'FAILED', error: 'kaboom' }]);
+    await expect(new TickJob(new FakeQueue(true), runs).run()).rejects.toThrowError('queue down');
+    expect(runs.finished).toEqual([{ status: 'FAILED', error: 'queue down' }]);
   });
 });

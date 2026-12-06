@@ -60,4 +60,13 @@ export class PrismaActionRepository implements ActionRepository {
     });
     return toDomain(row as ActionRow);
   }
+
+  async transition(id: string, from: ActionStatus, to: ActionStatus): Promise<Action | null> {
+    // Conditional update = optimistic lock: only one caller can win.
+    const { count } = await this.prisma.action.updateMany({
+      where: { id, status: from },
+      data: { status: to, decidedAt: new Date() },
+    });
+    return count === 1 ? this.findById(id) : null;
+  }
 }

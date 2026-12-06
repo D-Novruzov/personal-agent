@@ -1,7 +1,7 @@
 /**
- * Job queue port. api enqueues; worker consumes. Implemented by the pg-boss
- * adapter in libs/queue. Services never call each other — the queue (backed by
- * Postgres) is the only path from api to worker.
+ * Job queue port, implemented by the pg-boss adapter in libs/queue.
+ * Services never call each other — Postgres (via pg-boss) is the only path
+ * from the scheduler (and the HTTP side of the agent) to the job consumers.
  */
 export interface JobQueue {
   /** Enqueue a one-off job. Resolves to the job id (or null if deduplicated). */
@@ -10,7 +10,7 @@ export interface JobQueue {
   schedule<TPayload>(name: string, cron: string, payload: TPayload): Promise<void>;
 }
 
-/** A typed consumer for a single job name. Registered by the worker. */
+/** A typed consumer for a single job name. */
 export interface JobHandler<TPayload> {
   readonly name: string;
   handle(payload: TPayload): Promise<void>;

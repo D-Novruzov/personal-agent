@@ -1,16 +1,22 @@
-import { Injectable } from '@nestjs/common';
-import type { Account, MailSender, OutboundEmail } from '@agent/core';
+import { Inject, Injectable } from '@nestjs/common';
+import { GOOGLE_TOKENS } from '@agent/core';
+import type { AccountKind, GoogleTokens, MailSender, OutboundEmail } from '@agent/core';
 
 /**
- * Gmail SEND adapter. Bound to the MAIL_SENDER port ONLY in the sender service.
- * Uses the GMAIL_*_SEND_REFRESH_TOKEN credentials. ESLint forbids importing
- * this module from api/worker.
+ * MAIL_SENDER adapter over the Gmail REST API, using SEND-scope access tokens.
  *
- * Stub for M1: wiring only, implementation lands in a later milestone.
+ * Only reachable through the `send_email` tool in `execute-action` mode, after
+ * the sendGuard hook matched the call to an APPROVED action row.
+ * ESLint forbids apps/scheduler from importing this module.
  */
 @Injectable()
-export class GmailSender implements MailSender {
-  async send(_account: Account, _message: OutboundEmail): Promise<{ id: string }> {
-    throw new Error('TODO: implement Gmail send via googleapis with SEND refresh tokens');
+export class GmailRestMailSender implements MailSender {
+  constructor(@Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokens) {}
+
+  async send(account: AccountKind, _message: OutboundEmail): Promise<{ id: string }> {
+    await this.tokens.getAccessToken(account, 'send');
+    // TODO: build an RFC 2822 message (threadId when replyThreadId), base64url it
+    //       and POST .../users/me/messages/send.
+    throw new Error('TODO: GmailRestMailSender.send not implemented');
   }
 }

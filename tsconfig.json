@@ -9,8 +9,8 @@
     { "path": "libs/queue" },
     { "path": "libs/gmail" },
     { "path": "libs/market" },
-    { "path": "apps/api" },
-    { "path": "apps/worker" },
-    { "path": "apps/sender" }
+    { "path": "libs/agent" },
+    { "path": "apps/agent" },
+    { "path": "apps/scheduler" }
   ]
 }

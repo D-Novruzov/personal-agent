@@ -105,3 +105,29 @@ model JobRun {
 
   @@map("job_runs")
 }
+
+// A brief topic. First-class config: the morning brief iterates over enabled
+// topics, so adding a row adds a brief section with NO code change.
+model Topic {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String   @unique
+  enabled      Boolean  @default(true)
+  // Skill name(s) under libs/agent/skills, comma-separated when several.
+  skill        String
+  instructions String
+  // Short tool names (e.g. "get_quote") this topic may use.
+  allowedTools String[] @map("allowed_tools")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  @@map("topics")
+}
+
+// Only the latest brief is kept: a single row (id = 'latest'), upserted.
+model Brief {
+  id        String   @id @default("latest")
+  content   String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("briefs")
+}

@@ -1,19 +1,31 @@
-import { Injectable } from '@nestjs/common';
-import type { Account, MailMessage, MailMessageSummary, MailReader } from '@agent/core';
+import { Inject, Injectable } from '@nestjs/common';
+import { GOOGLE_TOKENS } from '@agent/core';
+import type {
+  AccountKind,
+  GoogleTokens,
+  MailMessage,
+  MailMessageSummary,
+  MailReader,
+} from '@agent/core';
 
 /**
- * Gmail READ adapter. Bound to the MAIL_READER port in api and worker.
- * Uses the GMAIL_*_READ_REFRESH_TOKEN credentials — never SEND tokens.
- *
- * Stub for M1: wiring only, implementation lands in a later milestone.
+ * MAIL_READER adapter over the Gmail REST API, using READ-scope access tokens
+ * from GOOGLE_TOKENS.
  */
 @Injectable()
-export class GmailReader implements MailReader {
-  async search(_account: Account, _query: string, _max?: number): Promise<MailMessageSummary[]> {
-    throw new Error('TODO: implement Gmail search via googleapis with READ refresh tokens');
+export class GmailRestMailReader implements MailReader {
+  constructor(@Inject(GOOGLE_TOKENS) private readonly tokens: GoogleTokens) {}
+
+  async search(account: AccountKind, _query: string, _max = 10): Promise<MailMessageSummary[]> {
+    await this.tokens.getAccessToken(account, 'read');
+    // TODO: GET https://gmail.googleapis.com/gmail/v1/users/me/messages?q=...
+    //       then messages.get(format=metadata) per id.
+    throw new Error('TODO: GmailRestMailReader.search not implemented');
   }
 
-  async get(_account: Account, _id: string): Promise<MailMessage> {
-    throw new Error('TODO: implement Gmail message fetch via googleapis with READ refresh tokens');
+  async get(account: AccountKind, _id: string): Promise<MailMessage> {
+    await this.tokens.getAccessToken(account, 'read');
+    // TODO: GET .../messages/{id}?format=full, decode the text/plain part.
+    throw new Error('TODO: GmailRestMailReader.get not implemented');
   }
 }

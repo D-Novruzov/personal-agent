@@ -3,12 +3,14 @@ import type {
   Action,
   ActionStatus,
   ActionType,
+  Brief,
   Deadline,
   DeadlineSource,
   DeadlineStatus,
   JobRun,
   JobRunStatus,
   Setting,
+  Topic,
   WatchlistItem,
 } from './domain';
 
@@ -27,6 +29,11 @@ export interface ActionRepository {
     status: ActionStatus,
     opts?: { error?: string | null; decidedAt?: Date },
   ): Promise<Action>;
+  /**
+   * Atomically move an action from `from` to `to`. Returns null when the row
+   * was not in `from` (e.g. a double-click on approve) — no change is made.
+   */
+  transition(id: string, from: ActionStatus, to: ActionStatus): Promise<Action | null>;
 }
 
 export interface NewDeadline {
@@ -62,8 +69,22 @@ export interface SettingsRepository {
   all(): Promise<Setting[]>;
 }
 
-/** Records lifecycle of scheduled/handled jobs; used by {@link ScheduledJob}. */
+/** Records lifecycle of scheduled jobs; used by {@link ScheduledJob}. */
 export interface JobRunRepository {
   start(jobName: string): Promise<JobRun>;
-  finish(id: string, status: Exclude<JobRunStatus, 'RUNNING'>, error?: string | null): Promise<JobRun>;
+  finish(
+    id: string,
+    status: Exclude<JobRunStatus, 'RUNNING'>,
+    error?: string | null,
+  ): Promise<JobRun>;
+}
+
+export interface TopicRepository {
+  listEnabled(): Promise<Topic[]>;
+}
+
+/** Only the latest brief is kept: save() upserts the single row. */
+export interface BriefRepository {
+  latest(): Promise<Brief | null>;
+  save(content: string): Promise<Brief>;
 }

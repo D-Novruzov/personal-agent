@@ -1,8 +1,8 @@
 # @agent/web — PWA frontend (M6a)
 
 Installable React PWA: **Chat**, **Brief**, **Approvals**, **Deadlines**,
-**Settings**. It talks to the `api` service over HTTP under `/api/*` — never to
-the worker, sender, or database.
+**Settings**. It talks to the `agent` service over HTTP under `/api/*` — never to
+the scheduler or the database.
 
 ## Architecture (why it's structured this way)
 
@@ -13,8 +13,8 @@ the worker, sender, or database.
   `ApiClient` port. Two adapters implement it:
   - `MockApiClient` — in-memory, realistic data (default).
   - `HttpApiClient` — real `fetch` + SSE parsing, validates responses.
-  The factory in `src/api/index.ts` picks one from `VITE_API_MODE`. **Switching
-  to the real backend is a config change, not a code change.**
+    The factory in `src/api/index.ts` picks one from `VITE_API_MODE`. **Switching
+    to the real backend is a config change, not a code change.**
 - **Components never call `fetch`.** They go through React Query hooks
   (`src/hooks/queries.ts`) that use the injected `ApiClient`. Enforced by
   ESLint: `apps/web` may import only `@agent/contracts` from `libs/*`.
@@ -48,8 +48,8 @@ pnpm --filter @agent/web test     # Vitest + Testing Library
 pnpm --filter @agent/web build    # tsc --noEmit && vite build → apps/web/dist
 ```
 
-The production build is served by the `api` service at `/` (see
-`ServeStaticModule` in `apps/api`); the `api` Docker image bundles `dist`.
+The production build is served by the `agent` service at `/` (see
+`ServeStaticModule` in `apps/agent`); the `agent` Docker image bundles `dist`.
 
 ## PWA & push
 
@@ -64,7 +64,7 @@ The production build is served by the `api` service at `/` (see
 
 ## Env (public values only — no secrets)
 
-| Var | Values | Meaning |
-| --- | --- | --- |
-| `VITE_API_MODE` | `mock` \| `http` | backend adapter (default `mock`) |
-| `VITE_VAPID_PUBLIC_KEY` | string | public Web Push key (safe to ship) |
+| Var                     | Values           | Meaning                            |
+| ----------------------- | ---------------- | ---------------------------------- |
+| `VITE_API_MODE`         | `mock` \| `http` | backend adapter (default `mock`)   |
+| `VITE_VAPID_PUBLIC_KEY` | string           | public Web Push key (safe to ship) |

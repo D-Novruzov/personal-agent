@@ -1,27 +1,37 @@
+import type { JobQueue } from './queue';
 import type { JobRunRepository } from './repositories';
 
 /**
- * Template Method for jobs that must be auditable via the job_run table.
+ * Template Method for cron-driven jobs in the scheduler.
+ *
+ * A scheduled job never does business work itself: on each cron tick it
+ * builds a payload and ENQUEUES the job the agent container consumes.
  *
  * run() is the fixed algorithm:
- *   1. record start (status RUNNING)
- *   2. execute() — the subclass's work
- *   3. record result (SUCCEEDED, or FAILED with the error message)
- *
- * Subclasses implement only execute(). The catch-up logic on startup inspects
- * job_run rows to decide what was missed.
+ *   1. record a JobRun (RUNNING)
+ *   2. payload()  — the only step subclasses customise
+ *   3. enqueue(target, payload)
+ *   4. record SUCCEEDED, or FAILED with the error (and rethrow)
  */
-export abstract class ScheduledJob {
+export abstract class ScheduledJob<TPayload = unknown> {
+  /** pg-boss queue that receives the cron tick (consumed by the scheduler). */
+  abstract readonly name: string;
+  /** Cron expression for the tick. */
+  abstract readonly cron: string;
+  /** Job enqueued on each tick (consumed by the agent container). */
+  abstract readonly target: string;
+
   protected constructor(
-    public readonly jobName: string,
+    private readonly queue: JobQueue,
     private readonly jobRuns: JobRunRepository,
   ) {}
 
-  async run(): Promise<void> {
-    const started = await this.jobRuns.start(this.jobName);
+  async run(): Promise<string | null> {
+    const started = await this.jobRuns.start(this.name);
     try {
-      await this.execute();
+      const jobId = await this.queue.enqueue(this.target, await this.payload());
       await this.jobRuns.finish(started.id, 'SUCCEEDED');
+      return jobId;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       await this.jobRuns.finish(started.id, 'FAILED', message);
@@ -29,5 +39,5 @@ export abstract class ScheduledJob {
     }
   }
 
-  protected abstract execute(): Promise<void>;
+  protected abstract payload(): Promise<TPayload>;
 }

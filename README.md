@@ -1,165 +1,150 @@
 # personal-agent
 
-A personal assistant built as a small **monorepo of three NestJS services + a
-Postgres database**, deployed as one Docker Compose stack on a single VM.
+A personal agent built on the **Claude Agent SDK** that
 
-This repository is at milestone **M1**: the skeleton — structure, wiring and
-conventions. No business features are implemented yet; adapters are stubs with
-`TODO` bodies.
+1. writes a **morning brief** every day over configurable **topics** (Markets, University, … — topics are rows in the DB), plus a daily alert check (watchlist drops, upcoming deadlines), and
+2. lets you **chat** with it: search and summarise email, ask about your watchlist, and draft emails that are **sent only after you approve them** in the app.
 
-## Architecture (summary)
+It is agent-first: code provides tools, permissions, hooks, skills and prompts; the agent decides which tools to call. It is also a practice project for the SDK — see [`docs/learning-map.md`](docs/learning-map.md) for where each concept (prompting, context management, tools/MCP, skills, hooks, permissions, subagents, evals) lives.
 
-Three services that **never call each other** — they communicate only through
-Postgres:
-
-| Service | Kind | Ports | Gmail tokens | Role |
-| --- | --- | --- | --- | --- |
-| `api` | NestJS + Fastify | `127.0.0.1:3000` | READ only | HTTP, enqueues jobs, owns migrations |
-| `worker` | NestJS standalone | none | READ only | consumes jobs, runs cron |
-| `sender` | NestJS standalone | none | **SEND only** | executes approved actions |
-| `postgres` | Postgres 17 | none (dev: `5432`) | — | data + `pg-boss` queue + NOTIFY |
-
-- **Jobs:** `pg-boss` queue — `api` enqueues, `worker` consumes/schedules.
-- **Approvals:** `actions` table + `LISTEN/NOTIFY action_approved` (60s poll
-  fallback), consumed by `sender`.
-
-Full diagrams (containers, components, approval flow, deployment) are in
-[docs/architecture.md](docs/architecture.md).
-
-### Ports & adapters
-
-`libs/core` holds **ports** (interfaces) with zero dependencies. Adapters live
-in the other `libs/*`. Apps bind adapters to ports via Nest DI **tokens** and
-inject the interface, never the concrete class.
+## Architecture
 
 ```
-apps/api        NestJS HTTP (Fastify)
-apps/worker     NestJS standalone (createApplicationContext)
-apps/sender     NestJS standalone — the only Gmail SEND holder
-apps/web        PWA placeholder (M6)
-libs/core       domain types + ports (zero deps)
-libs/contracts  zod schemas + inferred types
-libs/db         Prisma schema, PrismaService, repositories
-libs/queue      pg-boss JobQueue adapter + job-name constants
-libs/gmail      reader/sender adapter stubs (two entry points)
-libs/market     Finnhub MarketDataProvider stub
-libs/agent      Agent SDK wrapper placeholder
-docker/         one multi-stage Dockerfile per service
+            Tailscale
+   PWA ───────────────► agent  (127.0.0.1:3000)          scheduler (no port)
+                        NestJS + Fastify + Agent SDK       pg-boss cron ticks
+                        chat SSE · brief · approvals       -> enqueue run-brief / run-alerts
+                        consumes run-brief, run-alerts,    JobRun row per tick
+                        execute-approved-action
+                              │                                   │
+                              └──────────── postgres ─────────────┘
+                                  app tables + pg-boss queue
+```
+
+- **agent** — the only container with a port and the only one with Claude, Gmail and market credentials. Every run (chat, scheduled, approved send) goes through `AgentRunner` in `libs/agent`.
+- **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`.
+- **postgres** — the only channel between containers (pg-boss jobs + `actions` table).
+
+Run modes and what they may do:
+
+| Mode             | Tools                           | `send_email`                                                        |
+| ---------------- | ------------------------------- | ------------------------------------------------------------------- |
+| `chat`           | read + write-reversible + gated | creates a PENDING approval, never sends                             |
+| `scheduled`      | read + write-reversible         | not available                                                       |
+| `execute-action` | `send_email` only               | sends only if the `sendGuard` hook matches the APPROVED row exactly |
+
+Details, C4 diagrams and sequences: [`docs/architecture.md`](docs/architecture.md). Rules for contributors (and Claude): [`CLAUDE.md`](CLAUDE.md).
+
+```
+apps/agent       HTTP API + all agent runs        (@agent/agent-app)
+apps/scheduler   cron -> enqueue                  (@agent/scheduler-app)
+apps/web         PWA (React), contract-only
+libs/agent       AgentRunner, ToolRegistry, run profiles, hooks, prompts/, skills/, subagents
+libs/core        ports, domain types, DI tokens, ScheduledJob, alert rules (imports nothing)
+libs/contracts   zod: env, job payloads, HTTP/SSE contract
+libs/db          Prisma schema, migrations (incl. topic seed), repositories
+libs/queue       pg-boss adapter + job names
+libs/gmail       GmailRestMailReader / GmailRestMailSender / GoogleTokenService
+libs/market      FinnhubMarketData
+evals/           brief eval cases + runner (stub)
 ```
 
 ## Prerequisites
 
-- Node **22 LTS** (see `.nvmrc`)
-- pnpm 9 (`corepack enable` or `npm i -g pnpm@9`)
-- Docker (for Postgres and/or the full stack)
+- Node **22 LTS** (see `.nvmrc`), pnpm 9 (`corepack enable`)
+- Docker
+- A Claude Code OAuth token (`claude setup-token`), a Google OAuth client with read and send refresh tokens for both accounts, a Finnhub key
 
-## Local development
-
-Run Postgres in Docker and the services on your host:
+## Run locally
 
 ```bash
-# 1. install dependencies
+# 1. install
 pnpm install
 
-# 2. create local env files from the examples (never commit real ones)
-cp .env.db.example     .env.db
-cp .env.app.example    .env.app
-cp .env.worker.example .env.worker
-cp .env.sender.example .env.sender
-# point DATABASE_URL at localhost for host-side dev, e.g.
+# 2. env files from the examples — fill them in; never commit the real files
+cp .env.db.example        .env.db
+cp .env.agent.example     .env.agent
+cp .env.scheduler.example .env.scheduler
+# for host-side dev point DATABASE_URL at localhost, e.g.
 #   postgresql://agent:change_me@localhost:5432/agent?schema=public
 
-# 3. start Postgres only (dev overlay publishes it on 127.0.0.1:5432)
+# 3. Postgres only (dev overlay publishes it on 127.0.0.1:5432)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
 
-# 4. generate the Prisma client and apply migrations
+# 4. Prisma client + migrations (creates tables and seeds the Markets/University topics)
 pnpm db:generate
-pnpm db:migrate        # prisma migrate dev
+pnpm db:migrate
 
-# 5. run each service in its own terminal
-pnpm dev:api
-pnpm dev:worker
-pnpm dev:sender
+# 5. run each container's app in its own terminal
+pnpm dev:agent       # http://127.0.0.1:3000/api/health
+pnpm dev:scheduler
+
+# optional: the PWA against the real API
+VITE_API_MODE=http pnpm --filter @agent/web dev
 ```
+
+Startup fails fast if a required variable is missing, and if `ANTHROPIC_API_KEY` is set (auth is the OAuth token only).
 
 ## Full stack (production-shaped)
 
-Builds all three images and runs everything on one internal network. Only `api`
-is published, on loopback. `api` applies migrations on start.
-
 ```bash
-cp .env.db.example .env.db && cp .env.app.example .env.app \
-  && cp .env.worker.example .env.worker && cp .env.sender.example .env.sender
-# fill in real values; DATABASE_URL host should be "postgres" (the service name)
-
-docker compose up --build        # or: pnpm docker:up  (detached)
+cp .env.db.example .env.db && cp .env.agent.example .env.agent && cp .env.scheduler.example .env.scheduler
+# fill in; DATABASE_URL host must be "postgres" (the service name)
+docker compose up --build -d
+docker compose ps        # agent + scheduler + postgres, with healthchecks
 ```
 
-## Manual wiring check (ping)
+The agent applies migrations on start and serves the PWA at `/`. Its port is bound to `127.0.0.1:3000`; reach it from your devices over Tailscale (e.g. `tailscale serve 3000`).
 
-With the stack (or local dev) running:
+## API
 
-```bash
-curl -X POST http://localhost:3000/jobs/ping
-# -> {"enqueued":true,"jobId":"..."}
-```
+| Method | Path                          |                                                                                               |
+| ------ | ----------------------------- | --------------------------------------------------------------------------------------------- |
+| `POST` | `/api/chat`                   | SSE stream (`token`, `tool`, `done {sessionId}`, `error`). Send `sessionId` back to continue. |
+| `GET`  | `/api/brief/latest`           | The single kept brief                                                                         |
+| `POST` | `/api/brief/run`              | Enqueue a brief now                                                                           |
+| `GET`  | `/api/actions?status=PENDING` | Drafts awaiting approval                                                                      |
+| `POST` | `/api/actions/:id/approve`    | Explicit approval -> enqueues `execute-approved-action`                                       |
+| `POST` | `/api/actions/:id/reject`     |                                                                                               |
+| `GET`  | `/api/health`                 |                                                                                               |
 
-The `worker` log then shows the consumed job, e.g.:
+Schemas: `libs/contracts/src/web.ts`.
 
-```
-LOG [PingJobHandler] ping job received: {"message":"ping","at":"..."}
-```
+## Topics
 
-This proves the path **api → Postgres (pg-boss) → worker** with no direct call
-between services. The scheduled `heartbeat` (every 5 minutes) logs on its own
-and proves cron works.
-
-Health check:
-
-```bash
-curl http://localhost:3000/health     # -> {"status":"ok","db":"up"}
-```
+A topic is a row: `name`, `enabled`, `skill` (comma-separated skill names), `instructions`, `allowedTools`. The morning brief runs over all enabled topics, so adding one is an `INSERT`, not a code change. Seeds: **Markets** (`stock-research`) and **University** (`inbox-triage,deadline-extraction`).
 
 ## Enforced architecture rules
 
-Import boundaries are enforced by ESLint (`eslint.config.mjs`), not just
-documented:
+`pnpm lint` fails on boundary violations:
 
-- `api` / `worker` may **not** import `@agent/gmail/sender` or any other app.
-- `sender` may use `@agent/gmail/sender` but no other app.
-- `libs/core` imports nothing from the monorepo.
+- apps never import each other;
+- `apps/scheduler` may not import `@agent/agent`, `@agent/gmail/*` or `@agent/market`;
+- `libs/agent` may not import concrete adapters; `libs/core` imports nothing; `apps/web` imports only `@agent/contracts`.
 
-Verify a violation fails lint:
+Try it without editing a file:
 
 ```bash
-# temporarily add a forbidden import to the READ side
-printf "import '@agent/gmail/sender';\n%s" "$(cat apps/api/src/app.module.ts)" \
-  > apps/api/src/app.module.ts
-
-pnpm lint
-# ✖ error  '@agent/gmail/sender' import is restricted ... no-restricted-imports
-
-git checkout -- apps/api/src/app.module.ts   # revert
+echo "import '@agent/agent';" | pnpm exec eslint --stdin --stdin-filename apps/scheduler/src/x.ts
+# error  '@agent/agent' import is restricted ... apps/scheduler only enqueues jobs ...
 ```
 
-Dependencies are also kept strict per package: each app's `package.json`
-declares only what it uses (e.g. `api`/`worker` do not depend on `@agent/gmail`
-at all; only `sender` does).
+## Accepted risk
+
+The Gmail **send** refresh tokens live in the agent container, next to the agent loop. This is accepted, mitigated by: explicit per-email approval in the app, the exact-match `sendGuard` hook (plus a handler re-check), `execute-action` runs that expose only `send_email`, and Tailscale-only access to the single loopback-bound port.
 
 ## Scripts
 
-| Script | What it does |
-| --- | --- |
-| `pnpm dev:api` / `dev:worker` / `dev:sender` | run a service with `tsx watch` |
-| `pnpm build` | `tsc -b` across all packages (project references) |
-| `pnpm lint` | ESLint (incl. import-boundary rules) |
-| `pnpm test` | Vitest |
-| `pnpm db:generate` | `prisma generate` |
-| `pnpm db:migrate` | `prisma migrate dev` |
-| `pnpm docker:up` / `docker:down` | full stack up (build, detached) / down |
+| Script                                  |                               |
+| --------------------------------------- | ----------------------------- |
+| `pnpm dev:agent` / `pnpm dev:scheduler` | run with watch (SWC)          |
+| `pnpm build`                            | `tsc -b` over all libs + apps |
+| `pnpm lint`                             | ESLint incl. boundaries       |
+| `pnpm test`                             | Vitest                        |
+| `pnpm evals`                            | eval runner (`evals/`)        |
+| `pnpm db:generate` / `pnpm db:migrate`  | Prisma                        |
+| `pnpm docker:up` / `pnpm docker:down`   | full stack                    |
 
 ## Tech stack
 
-TypeScript (strict) · pnpm workspaces · Node 22 · NestJS 11 (Fastify for `api`)
-· Prisma + PostgreSQL 17 · pg-boss · zod · nestjs-pino · Vitest · ESLint +
-Prettier · Docker multi-stage (arm64/amd64).
+TypeScript, NestJS 11 (Fastify), Claude Agent SDK, Prisma 6 + PostgreSQL 17, pg-boss 10, zod, Vitest, React PWA, Docker (multi-stage, arm64/amd64, non-root).

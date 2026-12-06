@@ -5,12 +5,12 @@ import PgBoss from 'pg-boss';
 /**
  * pg-boss implementation of the JobQueue port.
  *
- * - api injects this as the JOB_QUEUE port and only calls enqueue()/schedule().
- * - worker injects the concrete class and additionally calls register() to
+ * - producers inject the JOB_QUEUE port and call enqueue()/schedule().
+ * - consumers inject the concrete class and additionally call register() to
  *   consume jobs.
  *
  * pg-boss stores everything in its own "pgboss" schema in the same Postgres
- * database — this is the ONLY channel from api to worker.
+ * database — this is the ONLY channel between containers.
  */
 @Injectable()
 export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
@@ -46,7 +46,7 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     await this.boss.schedule(name, cron, payload as object);
   }
 
-  /** Register a consumer for a job name (worker only). */
+  /** Register a consumer for a job name. */
   async register<TPayload>(handler: JobHandler<TPayload>): Promise<void> {
     await this.ensureQueue(handler.name);
     await this.boss.work<TPayload>(handler.name, async (jobs) => {

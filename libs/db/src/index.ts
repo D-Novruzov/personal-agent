@@ -6,3 +6,5 @@ export * from './repositories/deadline.repository';
 export * from './repositories/watchlist.repository';
 export * from './repositories/settings.repository';
 export * from './repositories/job-run.repository';
+export * from './repositories/topic.repository';
+export * from './repositories/brief.repository';

@@ -1,0 +1,55 @@
+import type {
+  ActionRepository,
+  BriefRepository,
+  DeadlineRepository,
+  MailReader,
+  MailSender,
+  MarketData,
+  SettingsRepository,
+  WatchlistRepository,
+} from '@agent/core';
+import { isReauthRequired } from '@agent/core';
+import type { Notifier } from '../notifier';
+
+/** Ports the tool handlers need. Bound to adapters by the app via DI tokens. */
+export interface ToolDeps {
+  mail: MailReader;
+  sender: MailSender;
+  market: MarketData;
+  actions: ActionRepository;
+  deadlines: DeadlineRepository;
+  watchlist: WatchlistRepository;
+  settings: SettingsRepository;
+  briefs: BriefRepository;
+  notifier: Notifier;
+}
+
+/** Settings keys read by tools (values are numbers). */
+export const SETTING_KEYS = {
+  alertDropPctDefault: 'alertDropPctDefault',
+  deadlineWarningHours: 'deadlineWarningHours',
+} as const;
+
+export async function numberSetting(
+  settings: SettingsRepository,
+  key: string,
+  fallback: number,
+): Promise<number> {
+  const value = (await settings.get(key))?.value;
+  return typeof value === 'number' ? value : fallback;
+}
+
+/** A revoked Google grant becomes a user notification, not a silent failure. */
+export async function withReauth<T>(
+  deps: Pick<ToolDeps, 'notifier'>,
+  fn: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (isReauthRequired(err)) {
+      await deps.notifier.notify('Google re-authorisation needed', err.message);
+    }
+    throw err;
+  }
+}

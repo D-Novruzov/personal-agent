@@ -5,13 +5,14 @@
   "type": "commonjs",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
-  "files": ["dist", "prisma"],
+  "files": [
+    "dist",
+    "prisma"
+  ],
   "dependencies": {
     "@agent/core": "workspace:*",
     "@nestjs/common": "^11.0.0",
-    "@prisma/client": "^6.1.0"
-  },
-  "devDependencies": {
+    "@prisma/client": "^6.1.0",
     "prisma": "^6.1.0"
   }
 }

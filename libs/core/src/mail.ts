@@ -1,4 +1,4 @@
-import type { Account } from './accounts';
+import type { AccountKind } from './accounts';
 
 export interface MailMessageSummary {
   id: string;
@@ -6,36 +6,37 @@ export interface MailMessageSummary {
   from: string;
   subject: string;
   date: Date;
+  snippet: string;
 }
 
 export interface MailMessage extends MailMessageSummary {
   to: string[];
-  snippet: string;
+  cc: string[];
+  /** Plain-text body. Tool handlers trim this before it reaches the model. */
   body: string;
 }
 
 export interface OutboundEmail {
   to: string[];
-  subject: string;
-  body: string;
   cc?: string[];
-  bcc?: string[];
-  inReplyTo?: string;
+  subject: string;
+  /** Plain text. */
+  body: string;
+  /** Gmail thread to reply into, if any. */
+  replyThreadId?: string;
 }
 
-/**
- * READ side of Gmail. Implemented by the Gmail reader adapter and injected
- * into api/worker. Never grants send capability.
- */
+/** READ side of Gmail. Never grants send capability. */
 export interface MailReader {
-  search(account: Account, query: string, max?: number): Promise<MailMessageSummary[]>;
-  get(account: Account, id: string): Promise<MailMessage>;
+  search(account: AccountKind, query: string, max?: number): Promise<MailMessageSummary[]>;
+  get(account: AccountKind, id: string): Promise<MailMessage>;
 }
 
 /**
- * SEND side of Gmail. Implemented only by the Gmail sender adapter and
- * injected only into the sender service.
+ * SEND side of Gmail. Only ever invoked from the `send_email` tool in
+ * `execute-action` mode, after the sendGuard hook has matched the call
+ * against an APPROVED action row.
  */
 export interface MailSender {
-  send(account: Account, message: OutboundEmail): Promise<{ id: string }>;
+  send(account: AccountKind, message: OutboundEmail): Promise<{ id: string }>;
 }

@@ -1,15 +1,20 @@
 /**
- * Dependency-injection tokens for the ports above. Apps bind these to concrete
- * adapters in their modules and inject by token (@Inject(MAIL_READER)), never
- * by concrete class — keeping the dependency direction pointing at libs/core.
+ * Dependency-injection tokens for the ports in this package.
+ *
+ * TypeScript interfaces are erased at runtime, so Nest needs a concrete value
+ * to key a provider on. Apps bind each token to an adapter
+ * (`{ provide: MAIL_READER, useClass: GmailRestMailReader }`) and consumers
+ * inject by token, never by concrete class.
  */
 export const MAIL_READER = Symbol('MailReader');
 export const MAIL_SENDER = Symbol('MailSender');
-export const MARKET_DATA_PROVIDER = Symbol('MarketDataProvider');
+export const MARKET_DATA = Symbol('MarketData');
+export const GOOGLE_TOKENS = Symbol('GoogleTokens');
 export const JOB_QUEUE = Symbol('JobQueue');
 export const ACTION_REPOSITORY = Symbol('ActionRepository');
 export const DEADLINE_REPOSITORY = Symbol('DeadlineRepository');
 export const WATCHLIST_REPOSITORY = Symbol('WatchlistRepository');
 export const SETTINGS_REPOSITORY = Symbol('SettingsRepository');
 export const JOB_RUN_REPOSITORY = Symbol('JobRunRepository');
-export const EXECUTOR_REGISTRY = Symbol('ExecutorRegistry');
+export const TOPIC_REPOSITORY = Symbol('TopicRepository');
+export const BRIEF_REPOSITORY = Symbol('BriefRepository');

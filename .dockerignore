@@ -1,10 +1,16 @@
 **/node_modules
 **/dist
+**/dev-dist
+**/*.tsbuildinfo
 .git
+.claude
 .env
 .env.*
 !.env*.example
+**/.env
 *.pem
 **/*.log
 .DS_Store
 libs/db/src/generated
+evals
+docs
