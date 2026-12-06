@@ -2,9 +2,10 @@ import type { Action, ActionRepository } from '@agent/core';
 import { sendEmailArgsSchema, sendEmailPayloadSchema } from '@agent/contracts';
 import type { RunMode } from '../modes';
 import type { HookCallback, HookJSONOutput, PreToolUseHookInput } from '../sdk';
-import { qualify, unqualify } from '../tool-registry';
+import { MCP } from '../tool-names';
 
-export const SEND_EMAIL = 'send_email';
+/** Hook matcher (exact full tool name). */
+export const SEND_EMAIL_MATCHER = MCP.SEND_EMAIL;
 
 export interface SendGuardContext {
   mode: RunMode;
@@ -25,7 +26,7 @@ const FIELDS = ['account', 'to', 'cc', 'subject', 'body', 'replyThreadId'] as co
 /**
  * Exact comparison of tool args vs the APPROVED action row. Every field must
  * match; arrays compare element-by-element in order. A missing optional field
- * equals an absent one (cc: undefined ≡ cc: []), nothing else is normalised —
+ * equals an absent one (cc: undefined ≡ cc: []); nothing else is normalised —
  * no trimming, no case folding.
  */
 export function mismatchedFields(action: Action, args: unknown): string[] {
@@ -73,23 +74,40 @@ export async function evaluateSendGuard(
 }
 
 /**
- * PreToolUse hook. Denies any send_email call the decision rejects; otherwise
- * expresses no opinion so normal permissions (allowedTools) still apply.
+ * PreToolUse hook (matcher mcp__agent__send_email, onFailure: 'block').
+ *
+ * - execute-action + exact match → permissionDecision 'allow'
+ * - any other execute-action call, any scheduled call → 'deny' + reason
+ * - chat → no opinion: the call only drafts, and allowedTools approves it
+ *
+ * It never swallows errors: if the DB lookup throws, the callback throws and
+ * `onFailure: 'block'` blocks the call. A crash can never let a send through.
  */
 export function sendGuardHook(ctx: SendGuardContext): HookCallback {
-  return async (input): Promise<HookJSONOutput> => {
+  return async (input, _toolUseID, _opts): Promise<HookJSONOutput> => {
     const pre = input as PreToolUseHookInput;
-    if (pre.hook_event_name !== 'PreToolUse' || unqualify(pre.tool_name) !== SEND_EMAIL) return {};
+    if (pre.hook_event_name !== 'PreToolUse' || pre.tool_name !== SEND_EMAIL_MATCHER) return {};
+
     const decision = await evaluateSendGuard(ctx, pre.tool_input);
-    if (decision.kind !== 'deny') return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason: `sendGuard: ${decision.reason}`,
-      },
-    };
+    switch (decision.kind) {
+      case 'allow-draft':
+        return {};
+      case 'allow-send':
+        return {
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'allow',
+            permissionDecisionReason: 'sendGuard: arguments match the APPROVED action exactly',
+          },
+        };
+      case 'deny':
+        return {
+          hookSpecificOutput: {
+            hookEventName: 'PreToolUse',
+            permissionDecision: 'deny',
+            permissionDecisionReason: `sendGuard: ${decision.reason}`,
+          },
+        };
+    }
   };
 }
-
-export const SEND_EMAIL_MATCHER = qualify(SEND_EMAIL);

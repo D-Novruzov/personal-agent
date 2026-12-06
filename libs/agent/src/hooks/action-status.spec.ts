@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FakeActions } from '../test-fakes';
-import { qualify } from '../tool-registry';
+import { MCP } from '../tool-names';
 import { actionStatusHook } from './action-status';
 
 const ID = 'act-1';
@@ -8,7 +8,7 @@ const fire = (hook: ReturnType<typeof actionStatusHook>, event: string, tool_res
   hook(
     {
       hook_event_name: event,
-      tool_name: qualify('send_email'),
+      tool_name: MCP.SEND_EMAIL,
       tool_input: {},
       tool_response,
       tool_use_id: 't',

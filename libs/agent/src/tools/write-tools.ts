@@ -1,10 +1,10 @@
 import { z } from 'zod';
 import { accountSchema } from '@agent/contracts';
 import { truncate } from '../text';
+import { TOOL } from '../tool-names';
 import type { ToolDefinition } from '../tool-registry';
-import type { ToolDeps } from './deps';
-
-const MEMORY_PREFIX = 'memory:';
+import { attempt, data, fail, ok } from '../tool-result';
+import { MEMORY_PREFIX, type ToolDeps } from './deps';
 
 /** write-reversible: changes only our own DB state; never leaves the system. */
 export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
@@ -14,30 +14,55 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     account: z.ZodOptional<typeof accountSchema>;
     sourceMsgId: z.ZodOptional<z.ZodString>;
   }> = {
-    name: 'add_deadline',
-    description:
-      'Record a deadline (ISO 8601 dueAt). Pass sourceMsgId when extracted from an email; duplicates for the same email are ignored.',
+    name: TOOL.ADD_DEADLINE,
     autonomy: 'write-reversible',
+    description: [
+      'Record a deadline the user must meet (submission, payment, registration).',
+      'Use it when an email or the user states an explicit due date.',
+      'Do NOT use it for vague dates ("soon", "next term") or for events the user only attends.',
+      'Input: title, dueAt (ISO 8601 with offset), optional account and sourceMsgId (the email it came from).',
+      'Returns { id, title, dueAt, created } — created is false when this email was already recorded.',
+    ].join('\n'),
     inputShape: {
-      title: z.string().min(1).max(200),
-      dueAt: z.string().datetime({ offset: true }),
-      account: accountSchema.optional(),
-      sourceMsgId: z.string().optional(),
+      title: z
+        .string()
+        .min(1)
+        .max(200)
+        .describe(
+          '"<Course or sender> — <what is due>", e.g. "Distributed Systems — final report"',
+        ),
+      dueAt: z
+        .string()
+        .datetime({ offset: true })
+        .describe('Due time, ISO 8601 with offset, e.g. "2026-12-11T23:59:00+01:00"'),
+      account: accountSchema.optional().describe('Mailbox the deadline came from, if any'),
+      sourceMsgId: z
+        .string()
+        .optional()
+        .describe('Email id it was extracted from; makes the call safe to repeat'),
     },
-    handler: async ({ title, dueAt, account, sourceMsgId }) => {
-      if (sourceMsgId) {
-        const existing = await deps.deadlines.findBySourceMsgId(sourceMsgId);
-        if (existing) return `Already tracked: ${existing.id} "${existing.title}"`;
-      }
-      const d = await deps.deadlines.create({
-        title,
-        dueAt: new Date(dueAt),
-        source: sourceMsgId ? 'EMAIL' : 'MANUAL',
-        account: account ?? null,
-        sourceMsgId: sourceMsgId ?? null,
-      });
-      return `Deadline added: ${d.id} "${d.title}" due ${d.dueAt.toISOString()}`;
-    },
+    handler: ({ title, dueAt, account, sourceMsgId }) =>
+      attempt(async () => {
+        if (sourceMsgId) {
+          const existing = await deps.deadlines.findBySourceMsgId(sourceMsgId);
+          if (existing) {
+            return data({
+              id: existing.id,
+              title: existing.title,
+              dueAt: existing.dueAt.toISOString(),
+              created: false,
+            });
+          }
+        }
+        const d = await deps.deadlines.create({
+          title,
+          dueAt: new Date(dueAt),
+          source: sourceMsgId ? 'EMAIL' : 'MANUAL',
+          account: account ?? null,
+          sourceMsgId: sourceMsgId ?? null,
+        });
+        return data({ id: d.id, title: d.title, dueAt: d.dueAt.toISOString(), created: true });
+      }),
   };
 
   const updateWatchlist: ToolDefinition<{
@@ -45,82 +70,149 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     ticker: z.ZodString;
     dropAlertPct: z.ZodOptional<z.ZodNumber>;
   }> = {
-    name: 'update_watchlist',
-    description: 'Add (optionally with a per-ticker drop alert %) or remove a watchlist ticker.',
+    name: TOOL.UPDATE_WATCHLIST,
     autonomy: 'write-reversible',
+    annotations: { idempotentHint: true },
+    description: [
+      'Add a ticker to the watchlist (optionally with its own drop-alert threshold) or remove one.',
+      'Use it only when the user asks to watch, stop watching or change the alert for a stock.',
+      'Do NOT use it to look up prices (get_quote).',
+      'Input: op (add | remove), ticker, optional dropAlertPct for add.',
+      'Returns a one-line confirmation.',
+    ].join('\n'),
     inputShape: {
-      op: z.enum(['add', 'remove']),
-      ticker: z.string().min(1).max(12),
-      dropAlertPct: z.number().min(0).max(100).optional(),
+      op: z.enum(['add', 'remove']).describe('add (or update the threshold) / remove'),
+      ticker: z.string().min(1).max(12).describe('Ticker symbol'),
+      dropAlertPct: z
+        .number()
+        .min(0)
+        .max(100)
+        .optional()
+        .describe(
+          'Alert when the stock falls this many % in a day, e.g. 3 = at -3%; omit for the default',
+        ),
     },
-    handler: async ({ op, ticker, dropAlertPct }) => {
-      const t = ticker.toUpperCase();
-      if (op === 'remove') {
-        await deps.watchlist.remove(t);
-        return `Removed ${t} from the watchlist.`;
-      }
-      await deps.watchlist.add({ ticker: t, dropAlertPct: dropAlertPct ?? null });
-      return `Watching ${t}${dropAlertPct !== undefined ? ` (alert at -${dropAlertPct}%)` : ''}.`;
-    },
+    handler: ({ op, ticker, dropAlertPct }) =>
+      attempt(async () => {
+        const t = ticker.toUpperCase();
+        if (op === 'remove') {
+          const on = (await deps.watchlist.list()).some((i) => i.ticker === t);
+          if (!on) {
+            return fail('not_found', `${t} is not on the watchlist`, {
+              retryable: false,
+              next: 'Tell the user it was not being watched; nothing to remove.',
+            });
+          }
+          await deps.watchlist.remove(t);
+          return ok(`Removed ${t} from the watchlist.`);
+        }
+        await deps.watchlist.add({ ticker: t, dropAlertPct: dropAlertPct ?? null });
+        return ok(
+          `Watching ${t}${dropAlertPct !== undefined ? ` (alert at -${dropAlertPct}%)` : ''}.`,
+        );
+      }),
   };
 
   const remember: ToolDefinition<{ key: z.ZodString; value: z.ZodString }> = {
-    name: 'remember',
-    description:
-      'Store a short fact about the user for later runs (key → value). Overwrites the key.',
+    name: TOOL.REMEMBER,
     autonomy: 'write-reversible',
+    annotations: { idempotentHint: true },
+    description: [
+      'Store a short, durable fact about the user for future runs (overwrites the key).',
+      'Use it when the user states a lasting preference or fact ("keep briefs short", "my advisor is Prof. X").',
+      'Do NOT use it for one-off requests or anything secret (passwords, tokens).',
+      'Input: a lowercase slug key and the fact.',
+      'Returns a confirmation. Remembered facts are given to every new run in <facts>.',
+    ].join('\n'),
     inputShape: {
-      key: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/, 'lowercase slug'),
-      value: z.string().min(1).max(1000),
+      key: z
+        .string()
+        .regex(/^[a-z0-9][a-z0-9_.-]{0,63}$/, 'lowercase slug')
+        .describe('Lowercase slug, e.g. "brief.length" or "advisor"'),
+      value: z.string().min(1).max(500).describe('The fact, one sentence'),
     },
-    handler: async ({ key, value }) => {
-      await deps.settings.set(`${MEMORY_PREFIX}${key}`, value);
-      return `Remembered "${key}".`;
-    },
+    handler: ({ key, value }) =>
+      attempt(async () => {
+        await deps.settings.set(`${MEMORY_PREFIX}${key}`, value);
+        return ok(`Remembered "${key}".`);
+      }),
   };
 
   const recall: ToolDefinition<{ key: z.ZodOptional<z.ZodString> }> = {
-    name: 'recall',
-    description:
-      'Read a remembered fact by key, or list all remembered keys and values when no key is given.',
+    name: TOOL.RECALL,
     autonomy: 'write-reversible',
-    inputShape: { key: z.string().optional() },
-    handler: async ({ key }) => {
-      if (key) {
-        const s = await deps.settings.get(`${MEMORY_PREFIX}${key}`);
-        return s ? String(s.value) : `Nothing remembered for "${key}".`;
-      }
-      const all = (await deps.settings.all()).filter((s) => s.key.startsWith(MEMORY_PREFIX));
-      if (all.length === 0) return 'No memories yet.';
-      return all
-        .slice(0, 50)
-        .map((s) => `${s.key.slice(MEMORY_PREFIX.length)}: ${truncate(String(s.value), 200)}`)
-        .join('\n');
-    },
+    // Classed write-reversible by the run profiles, but it never writes: annotate truthfully.
+    annotations: { readOnlyHint: true, idempotentHint: true },
+    description: [
+      'Read remembered facts about the user.',
+      'Use it when you need a preference that is not already in the <facts> block of this run.',
+      'Do NOT use it to store anything (remember).',
+      'Input: optional key; omit to list everything.',
+      'Returns { facts: [{ key, value }] } (at most 50).',
+    ].join('\n'),
+    inputShape: { key: z.string().optional().describe('Key to read; omit to list all facts') },
+    handler: ({ key }) =>
+      attempt(async () => {
+        if (key) {
+          const s = await deps.settings.get(`${MEMORY_PREFIX}${key}`);
+          if (!s) {
+            return fail('not_found', `nothing remembered for "${key}"`, {
+              retryable: false,
+              next: 'Call recall without a key to see which keys exist, or ask the user.',
+            });
+          }
+          return data({ facts: [{ key, value: String(s.value) }] });
+        }
+        const all = (await deps.settings.all()).filter((s) => s.key.startsWith(MEMORY_PREFIX));
+        return data({
+          facts: all
+            .slice(0, 50)
+            .map((s) => ({
+              key: s.key.slice(MEMORY_PREFIX.length),
+              value: truncate(String(s.value), 200),
+            })),
+        });
+      }),
   };
 
   const saveBrief: ToolDefinition<{ content: z.ZodString }> = {
-    name: 'save_brief',
-    description:
-      'Save the finished brief (Markdown). Replaces the previous brief — only the latest is kept.',
+    name: TOOL.SAVE_BRIEF,
     autonomy: 'write-reversible',
-    inputShape: { content: z.string().min(1).max(20_000) },
-    handler: async ({ content }) => {
-      const b = await deps.briefs.save(content);
-      return `Brief saved at ${b.createdAt.toISOString()} (${content.length} chars).`;
-    },
+    annotations: { idempotentHint: true },
+    description: [
+      'Replace the stored brief shown in the app (only the latest brief is kept).',
+      'Use it only when the user explicitly asks to save something as their brief in chat.',
+      'Do NOT use it in scheduled brief runs — those return the brief as structured output.',
+      'Input: the full brief in Markdown.',
+      'Returns a confirmation with the save time.',
+    ].join('\n'),
+    inputShape: { content: z.string().min(1).max(20_000).describe('The full brief in Markdown') },
+    handler: ({ content }) =>
+      attempt(async () => {
+        const b = await deps.briefs.save(content);
+        return ok(`Brief saved at ${b.createdAt.toISOString()} (${content.length} chars).`);
+      }),
   };
 
   const notifyUser: ToolDefinition<{ title: z.ZodString; body: z.ZodString }> = {
-    name: 'notify_user',
-    description:
-      'Send the user a short push notification. Use sparingly: alerts and things needing action.',
+    name: TOOL.NOTIFY_USER,
     autonomy: 'write-reversible',
-    inputShape: { title: z.string().min(1).max(80), body: z.string().min(1).max(500) },
-    handler: async ({ title, body }) => {
-      await deps.notifier.notify(title, body);
-      return 'Notification sent.';
+    description: [
+      "Send a push notification to the user's phone.",
+      'Use it only for things that need attention today: a drop alert, a deadline inside the warning window.',
+      'Do NOT use it for routine information (put that in the brief) or in chat (just answer).',
+      'Input: a short title and one or two sentences.',
+      'Returns a confirmation.',
+    ].join('\n'),
+    inputShape: {
+      title: z.string().min(1).max(80).describe('Notification title, e.g. "AVGO -4.1%"'),
+      body: z.string().min(1).max(500).describe('One or two short sentences'),
     },
+    handler: ({ title, body }) =>
+      attempt(async () => {
+        await deps.notifier.notify(title, body);
+        return ok('Notification sent.');
+      }),
   };
 
   return [addDeadline, updateWatchlist, remember, recall, saveBrief, notifyUser];

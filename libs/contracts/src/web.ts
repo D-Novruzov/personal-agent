@@ -68,13 +68,7 @@ export const chatEventSchemas = {
 
 // ---- GET /api/actions , PATCH/approve/reject -------------------------------
 
-export const actionStatusSchema = z.enum([
-  'PENDING',
-  'APPROVED',
-  'REJECTED',
-  'SENT',
-  'FAILED',
-]);
+export const actionStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SENT', 'FAILED']);
 export type ActionStatus = z.infer<typeof actionStatusSchema>;
 
 export const actionTypeSchema = z.enum(['SEND_EMAIL']);

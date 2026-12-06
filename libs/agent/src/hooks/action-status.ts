@@ -2,8 +2,7 @@ import type { ActionRepository } from '@agent/core';
 import type { RunMode } from '../modes';
 import type { HookCallback, HookJSONOutput } from '../sdk';
 import { truncate } from '../text';
-import { unqualify } from '../tool-registry';
-import { SEND_EMAIL } from './send-guard';
+import { MCP } from '../tool-names';
 
 export interface ActionStatusContext {
   mode: RunMode;
@@ -32,7 +31,7 @@ function errorText(response: unknown, fallback: string): string {
  * Only an APPROVED row is moved, so a replay can never flip a final state.
  */
 export function actionStatusHook(ctx: ActionStatusContext): HookCallback {
-  return async (input): Promise<HookJSONOutput> => {
+  return async (input, _toolUseID, _opts): Promise<HookJSONOutput> => {
     if (ctx.mode !== 'execute-action' || !ctx.actionId) return {};
     const event = input as {
       hook_event_name: string;
@@ -40,7 +39,7 @@ export function actionStatusHook(ctx: ActionStatusContext): HookCallback {
       tool_response?: unknown;
       error?: string;
     };
-    if (!event.tool_name || unqualify(event.tool_name) !== SEND_EMAIL) return {};
+    if (!event.tool_name || event.tool_name !== MCP.SEND_EMAIL) return {};
 
     const action = await ctx.actions.findById(ctx.actionId);
     if (!action || action.status !== 'APPROVED') return {};

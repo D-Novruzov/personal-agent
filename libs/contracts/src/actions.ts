@@ -13,12 +13,12 @@ export type SendEmailPayload = z.infer<typeof sendEmailPayloadSchema>;
  * Kept as a raw shape so the agent's tool registry can hand it to the SDK.
  */
 export const sendEmailArgsShape = {
-  account: accountSchema,
-  to: z.array(z.string().email()).min(1),
-  cc: z.array(z.string().email()).optional(),
-  subject: z.string().min(1),
-  body: z.string().min(1),
-  replyThreadId: z.string().optional(),
+  account: accountSchema.describe('Account to send from: PERSONAL or UNIVERSITY'),
+  to: z.array(z.string().email()).min(1).describe('Recipient addresses'),
+  cc: z.array(z.string().email()).optional().describe('CC addresses'),
+  subject: z.string().min(1).describe('Subject line'),
+  body: z.string().min(1).describe('Plain-text body'),
+  replyThreadId: z.string().optional().describe('Gmail thread id when replying in a thread'),
 };
 export const sendEmailArgsSchema = z.object(sendEmailArgsShape);
 export type SendEmailArgs = z.infer<typeof sendEmailArgsSchema>;

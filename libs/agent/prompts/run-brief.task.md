@@ -1,7 +1,17 @@
-Produce today's morning brief ({{date}}) using the `morning-brief` skill.
+Write today's morning brief ({{date}}) with the `morning-brief` skill.
 
-Cover these enabled topics, in order. Each topic lists the skill(s) to use and its instructions:
-
+<topics>
 {{topics}}
+</topics>
 
-Finish by calling `save_brief` once with the complete Markdown brief.
+<watchlist>
+{{watchlist}}
+</watchlist>
+
+<deadlines>
+{{deadlines}}
+</deadlines>
+
+Go through the topics in order and follow each topic's instructions and skills. If you delegate to the `researcher`, wait for its summary before writing the brief.
+
+Return the brief as structured output: `markdown` (the full brief) and `flagged` (every item that needs attention; an empty list on a quiet day).

@@ -1,16 +1,30 @@
 # libs/agent — the agent core
 
-Everything that makes this an _agent_ lives here; the apps only start runs.
+Everything that makes this an _agent_ lives here; the apps only start runs. Each piece follows the
+official Agent SDK docs — see [`docs/sdk-conventions.md`](../../docs/sdk-conventions.md).
 
-| Piece          | File                                  | What it does                                                                                                                                               |
-| -------------- | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AgentRunner`  | `src/runner.ts`                       | The single wrapper around the SDK's `query()`. Modes: `chat`, `scheduled`, `execute-action`.                                                               |
-| `ToolRegistry` | `src/tool-registry.ts`, `src/tools/*` | Tools with name, zod schema, description and autonomy (`read` / `write-reversible` / `gated`), exposed via an in-process MCP server (`src/mcp-server.ts`). |
-| Run profiles   | `src/run-profiles.ts`                 | Which autonomy levels (and built-ins) each mode gets.                                                                                                      |
-| Hooks          | `src/hooks/*`                         | `sendGuard` (PreToolUse), `outputPruner` (PostToolUse), send_email status (PostToolUse/Failure).                                                           |
-| Skills         | `skills/<name>/SKILL.md`              | Loaded as the local plugin `personal-agent` (`.claude-plugin/plugin.json`).                                                                                |
-| Prompts        | `prompts/*.md`                        | System prompts per mode + the researcher subagent prompt. Never inlined in code.                                                                           |
-| Subagents      | `src/agents/researcher.ts`            | Read tools + WebSearch/WebFetch, returns a short summary.                                                                                                  |
-| Auth/env       | `src/sdk-env.ts`                      | The SDK child process gets only `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME`.                                                                                 |
+| Piece                                                                                                                               | File                                  | Docs                                           |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- | ---------------------------------------------- |
+| `AgentRunner` — the only `query()` call; modes `chat`, `scheduled`, `execute-action`; result handling, structured output, `<facts>` | `src/runner.ts`, `src/errors.ts`      | [typescript], [sessions], [structured-outputs] |
+| Tool names (`mcp__agent__<tool>`)                                                                                                   | `src/tool-names.ts`                   | [custom-tools]                                 |
+| `ToolRegistry` + tools (zod schema, prompt-style description, autonomy, annotations)                                                | `src/tool-registry.ts`, `src/tools/*` | [custom-tools]                                 |
+| Tool results: `ok()`, `data()` (structuredContent), `fail()` (isError + category/retryable/next)                                    | `src/tool-result.ts`                  | [custom-tools]                                 |
+| In-process MCP server `agent`                                                                                                       | `src/mcp-server.ts`                   | [custom-tools]                                 |
+| Run profiles (tools, allowedTools, disallowedTools, skills, limits)                                                                 | `src/run-profiles.ts`                 | [permissions], [skills]                        |
+| Hooks: `sendGuard`, `outputPruner`, send status                                                                                     | `src/hooks/*`                         | [hooks]                                        |
+| Researcher subagent                                                                                                                 | `src/agents/researcher.ts`            | [subagents]                                    |
+| Prompts                                                                                                                             | `prompts/*.md`                        | course practice                                |
+| Brief output schema                                                                                                                 | `src/brief-output.ts`                 | [structured-outputs]                           |
+| SDK env (OAuth token, PATH, HOME, subagent caps)                                                                                    | `src/sdk-env.ts`                      | [subagents]                                    |
 
-Only `apps/agent` may import this package (ESLint enforces that the scheduler can't).
+Skills are **not** in this package: they live in `apps/agent/agent-home/.claude/skills/`, the SDK
+`cwd`. Only `apps/agent` may import this package (ESLint enforces it for the scheduler).
+
+[custom-tools]: https://code.claude.com/docs/en/agent-sdk/custom-tools
+[permissions]: https://code.claude.com/docs/en/agent-sdk/permissions
+[hooks]: https://code.claude.com/docs/en/agent-sdk/hooks
+[skills]: https://code.claude.com/docs/en/agent-sdk/skills
+[subagents]: https://code.claude.com/docs/en/agent-sdk/subagents
+[sessions]: https://code.claude.com/docs/en/agent-sdk/sessions
+[typescript]: https://code.claude.com/docs/en/agent-sdk/typescript
+[structured-outputs]: https://code.claude.com/docs/en/agent-sdk/structured-outputs

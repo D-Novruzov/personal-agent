@@ -1,27 +1,30 @@
 import type { PromptLoader } from '../prompts';
 import type { AgentDefinition } from '../sdk';
-import { qualify } from '../tool-registry';
+import { BUILTIN, MCP } from '../tool-names';
 
 /** Read-only tools the researcher may use, on top of web search/fetch. */
-export const RESEARCHER_READ_TOOLS = [
-  'search_emails',
-  'get_email',
-  'get_quote',
-  'get_company_news',
-  'get_earnings',
+export const RESEARCHER_TOOLS = [
+  MCP.SEARCH_EMAILS,
+  MCP.GET_EMAIL,
+  MCP.GET_QUOTE,
+  MCP.GET_COMPANY_NEWS,
+  MCP.GET_EARNINGS,
+  BUILTIN.WEB_SEARCH,
+  BUILTIN.WEB_FETCH,
 ] as const;
 
 /**
- * Subagent: researcher. Digs through web + read tools in its own context
- * window and hands back only a short summary — the main agent's context
- * never sees the raw pages.
+ * Subagent `researcher` (subagents docs: programmatic AgentDefinition).
+ * Runs in its own context window and returns only a short summary. It gets no
+ * parent context — the parent must put everything it needs in the Agent prompt.
  */
-export function researcherAgent(prompts: PromptLoader): AgentDefinition {
+export function researcherAgent(prompts: PromptLoader, model?: string): AgentDefinition {
   return {
     description:
-      'Research a question using the web and read-only email/market tools. Returns a short, sourced summary. Use for anything needing several lookups.',
-    tools: [...RESEARCHER_READ_TOOLS.map(qualify), 'WebSearch', 'WebFetch'],
+      'Research one question that needs several lookups or the web (news behind a price move, background on a sender or a topic). Give it the full question and all context it needs; it returns at most 8 sourced bullet points.',
     prompt: prompts.load('researcher.agent.md'),
+    tools: [...RESEARCHER_TOOLS],
+    model: model ?? 'inherit',
     maxTurns: 12,
   };
 }

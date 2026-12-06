@@ -1,6 +1,6 @@
-import { BadRequestException, Body, Controller, Post, Req, Res } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Logger, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { AgentRunner, type AgentEvent } from '@agent/agent';
+import { AgentRunError, AgentRunner, type AgentEvent } from '@agent/agent';
 import { chatRequestSchema } from '@agent/contracts';
 
 const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Markdown]';
@@ -12,6 +12,8 @@ const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Ma
  */
 @Controller('chat')
 export class ChatController {
+  private readonly logger = new Logger(ChatController.name);
+
   constructor(private readonly runner: AgentRunner) {}
 
   @Post()
@@ -40,13 +42,20 @@ export class ChatController {
     const abort = new AbortController();
     req.raw.on('close', () => abort.abort());
 
-    await this.runner.run({
-      mode: 'chat',
-      prompt: voiceMode ? `${VOICE_NOTE}\n\n${message}` : message,
-      resume: sessionId,
-      onEvent: send,
-      signal: abort.signal,
-    });
-    res.end();
+    try {
+      await this.runner.run({
+        mode: 'chat',
+        prompt: voiceMode ? `${VOICE_NOTE}\n\n${message}` : message,
+        resume: sessionId,
+        onEvent: send,
+        signal: abort.signal,
+      });
+    } catch (err) {
+      // The runner already streamed an `error` event; only log the typed code here.
+      if (!(err instanceof AgentRunError)) send({ type: 'error', message: 'internal error' });
+      this.logger.warn(`chat run failed: ${err instanceof AgentRunError ? err.code : String(err)}`);
+    } finally {
+      res.end();
+    }
   }
 }

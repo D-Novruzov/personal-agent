@@ -68,10 +68,10 @@ C4Component
     Component(registry, "ToolRegistry", "tool-registry.ts + tools/*", "name, zod schema, description, autonomy (read / write-reversible / gated)")
     Component(mcp, "In-process MCP server", "mcp-server.ts", "createSdkMcpServer per run")
     Component(guard, "sendGuard", "hooks/send-guard.ts", "PreToolUse: exact match vs APPROVED action")
-    Component(pruner, "outputPruner", "hooks/output-pruner.ts", "PostToolUse: cap tool results")
+    Component(pruner, "outputPruner", "hooks/output-pruner.ts", "PostToolUse ^mcp__agent__: updatedToolOutput")
     Component(status, "send status hook", "hooks/action-status.ts", "PostToolUse(+Failure): SENT / FAILED")
     Component(prompts, "Prompts", "prompts/*.md", "per-mode system prompts, task templates")
-    Component(skills, "Skills", "skills/*/SKILL.md", "loaded as local plugin 'personal-agent'")
+    Component(skills, "Skills", "apps/agent/agent-home/.claude/skills/*/SKILL.md", "SDK cwd + settingSources ['project']")
     Component(researcher, "researcher subagent", "agents/researcher.ts", "read tools + WebSearch/WebFetch, returns a summary")
     Component(env, "SDK env", "sdk-env.ts", "only CLAUDE_CODE_OAUTH_TOKEN, PATH, HOME")
   }
@@ -91,6 +91,8 @@ C4Component
 ```
 
 ### Run profiles (permissions)
+
+See [permissions docs](https://code.claude.com/docs/en/agent-sdk/permissions); exact options per mode are asserted in `libs/agent/src/runner.spec.ts`.
 
 | Mode             | Tools                                                   | send_email behaviour                                  |
 | ---------------- | ------------------------------------------------------- | ----------------------------------------------------- |
@@ -145,9 +147,10 @@ sequenceDiagram
   Sch->>DB: JobRun SUCCEEDED
   Q->>J: run-brief
   J->>DB: enabled topics
-  J->>R: run(scheduled, skills=morning-brief + topic skills, allowedTools=topic tools)
+  J->>R: run(scheduled, skills=morning-brief + topic skills, allowedTools=topic tools, outputFormat=brief schema)
   R->>R: agent picks tools per topic (quotes, news, mail, deadlines)
-  R->>DB: save_brief -> upsert single Brief row
+  R-->>J: result.structured_output {markdown, flagged}
+  J->>DB: upsert single Brief row
   Note over J: Adding a Topic row adds a section — no code change.
 ```
 
@@ -213,8 +216,11 @@ tools) and **University** (`inbox-triage,deadline-extraction`, mail + deadline t
 
 ## 8. Security
 
-- Claude auth: `CLAUDE_CODE_OAUTH_TOKEN` only. The SDK child process gets an explicit env of
+- Claude auth: `CLAUDE_CODE_OAUTH_TOKEN` only (single-user personal tool; the SDK docs recommend
+  API keys for apps that serve other users — see `docs/sdk-conventions.md`). The SDK child process gets an explicit env of
   `CLAUDE_CODE_OAUTH_TOKEN`, `PATH`, `HOME`; startup fails if `ANTHROPIC_API_KEY` is set.
+- Runaway limits: subagent spawn depth 1, max 3 concurrent subagents, and a per-run
+  `maxBudgetUsd` (chat $1, scheduled $2, execute-action $0.25).
 - Approval is only ever an explicit `POST /api/actions/:id/approve`; the agent has no tool that
   approves.
 - **Accepted risk:** the Gmail **send** refresh tokens live in the agent container, next to the

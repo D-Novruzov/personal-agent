@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import {
   ACTION_REPOSITORY,
@@ -9,14 +10,42 @@ import {
   SETTINGS_REPOSITORY,
   WATCHLIST_REPOSITORY,
 } from '@agent/core';
-import type { ActionRepository } from '@agent/core';
+import type { ActionRepository, SettingsRepository } from '@agent/core';
 import { LogNotifier } from './notifier';
-import { AgentRunner } from './runner';
-import { createToolRegistry, type ToolDeps } from './tools';
+import { AgentRunner, type AgentRunnerConfig, type Fact } from './runner';
 import type { ToolRegistry } from './tool-registry';
+import { createToolRegistry, MEMORY_PREFIX, type ToolDeps } from './tools';
 
 export const TOOL_REGISTRY = Symbol('ToolRegistry');
 export const NOTIFIER = Symbol('Notifier');
+
+/** Remembered facts (remember tool) for the per-run <facts> block. */
+export async function loadFacts(settings: SettingsRepository): Promise<Fact[]> {
+  return (await settings.all())
+    .filter((s) => s.key.startsWith(MEMORY_PREFIX))
+    .map((s) => ({ key: s.key.slice(MEMORY_PREFIX.length), value: String(s.value) }));
+}
+
+/** Runner config from the (zod-validated) environment. */
+export function runnerConfigFromEnv(
+  env: NodeJS.ProcessEnv,
+  settings: SettingsRepository,
+): AgentRunnerConfig {
+  // Empty strings (e.g. `AGENT_MODEL=` in an env file) count as unset.
+  const get = (name: string) => env[name] || undefined;
+  return {
+    env,
+    // Docker: AGENT_HOME=/app/agent-home. Local dev: the repo copy.
+    agentHome: get('AGENT_HOME') ?? resolve(process.cwd(), 'apps', 'agent', 'agent-home'),
+    models: {
+      chat: get('AGENT_MODEL_CHAT') ?? get('AGENT_MODEL'),
+      scheduled: get('AGENT_MODEL_SCHEDULED') ?? get('AGENT_MODEL'),
+      'execute-action': get('AGENT_MODEL_EXECUTE_ACTION') ?? get('AGENT_MODEL'),
+      researcher: get('AGENT_MODEL_RESEARCHER'),
+    },
+    facts: () => loadFacts(settings),
+  };
+}
 
 /**
  * Wires the agent core. Expects the app to provide (globally) adapters for
@@ -55,9 +84,12 @@ export const NOTIFIER = Symbol('Notifier');
     },
     {
       provide: AgentRunner,
-      inject: [TOOL_REGISTRY, ACTION_REPOSITORY],
-      useFactory: (registry: ToolRegistry, actions: ActionRepository) =>
-        new AgentRunner(registry, actions, { env: process.env, model: process.env.AGENT_MODEL }),
+      inject: [TOOL_REGISTRY, ACTION_REPOSITORY, SETTINGS_REPOSITORY],
+      useFactory: (
+        registry: ToolRegistry,
+        actions: ActionRepository,
+        settings: SettingsRepository,
+      ) => new AgentRunner(registry, actions, runnerConfigFromEnv(process.env, settings)),
     },
   ],
   exports: [AgentRunner, TOOL_REGISTRY],

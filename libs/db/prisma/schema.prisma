@@ -112,10 +112,10 @@ model Topic {
   id           String   @id @default(uuid()) @db.Uuid
   name         String   @unique
   enabled      Boolean  @default(true)
-  // Skill name(s) under libs/agent/skills, comma-separated when several.
+  // Skill name(s) from apps/agent/agent-home/.claude/skills, comma-separated when several.
   skill        String
   instructions String
-  // Short tool names (e.g. "get_quote") this topic may use.
+  // Full MCP tool names (e.g. "mcp__agent__get_quote") this topic may use.
   allowedTools String[] @map("allowed_tools")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")

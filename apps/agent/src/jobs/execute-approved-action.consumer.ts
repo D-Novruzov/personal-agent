@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRunner, PromptLoader } from '@agent/agent';
+import { AgentRunError, AgentRunner, PromptLoader } from '@agent/agent';
 import { ACTION_REPOSITORY } from '@agent/core';
 import type { ActionRepository, JobHandler } from '@agent/core';
 import {
@@ -10,9 +10,9 @@ import {
 import { JOB_NAMES } from '@agent/queue';
 
 /**
- * execute-approved-action -> AgentRunner (execute-action mode; send_email only).
+ * execute-approved-action -> AgentRunner (execute-action: send_email only).
  * The sendGuard hook allows the call only if it matches the APPROVED row
- * exactly; the PostToolUse hook marks the row SENT/FAILED.
+ * exactly; the status hooks mark the row SENT/FAILED.
  */
 @Injectable()
 export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApprovedActionPayload> {
@@ -34,20 +34,25 @@ export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApproved
     }
 
     const args = { account: action.account, ...sendEmailPayloadSchema.parse(action.payload) };
-    await this.runner.run({
-      mode: 'execute-action',
-      actionId,
-      prompt: this.prompts.render('execute-action.task.md', {
+    let failure: string | undefined;
+    try {
+      await this.runner.run({
+        mode: 'execute-action',
         actionId,
-        args: JSON.stringify(args, null, 2),
-      }),
-    });
+        prompt: this.prompts.render('execute-action.task.md', {
+          actionId,
+          args: JSON.stringify(args, null, 2),
+        }),
+      });
+    } catch (err) {
+      failure = err instanceof AgentRunError ? `${err.code}: ${err.message}` : String(err);
+    }
 
-    // The hooks set SENT/FAILED. If the agent never managed a valid call, fail closed.
+    // The hooks set SENT/FAILED. If no valid send happened, fail closed.
     const after = await this.actions.findById(actionId);
     if (after?.status === 'APPROVED') {
       await this.actions.updateStatus(actionId, 'FAILED', {
-        error: 'agent did not send the approved email',
+        error: failure ?? 'agent did not send the approved email',
       });
     }
   }

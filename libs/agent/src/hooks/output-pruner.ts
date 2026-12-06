@@ -1,5 +1,9 @@
 import type { HookCallback, HookJSONOutput, PostToolUseHookInput } from '../sdk';
 import { LIMITS, truncate } from '../text';
+import { MCP_TOOL_PREFIX } from '../tool-names';
+
+/** Hook matcher: every tool on our MCP server. */
+export const OUTPUT_PRUNER_MATCHER = `^${MCP_TOOL_PREFIX}`;
 
 type TextBlock = { type: 'text'; text: string };
 
@@ -11,16 +15,18 @@ const isTextBlock = (b: unknown): b is TextBlock =>
 
 /** Shrinks every text block so the total stays within `max` chars. */
 function pruneBlocks(blocks: unknown[], max: number): unknown[] | undefined {
-  const total = blocks.reduce<number>((n, b) => n + (isTextBlock(b) ? b.text.length : 0), 0);
+  const texts = blocks.filter(isTextBlock);
+  const total = texts.reduce((n, b) => n + b.text.length, 0);
   if (total <= max) return undefined;
-  const perBlock = Math.max(200, Math.floor(max / Math.max(1, blocks.filter(isTextBlock).length)));
+  const perBlock = Math.max(200, Math.floor(max / Math.max(1, texts.length)));
   return blocks.map((b) => (isTextBlock(b) ? { ...b, text: truncate(b.text, perBlock) } : b));
 }
 
 /**
  * Returns a pruned copy of a tool response, or undefined when it already fits.
  * Handles the shapes tools produce: plain strings, MCP results
- * ({ content: [...] }), bare content-block arrays, and arbitrary JSON.
+ * ({ content, structuredContent? }), bare content-block arrays, other JSON.
+ * Oversized structuredContent is dropped in favour of a truncated text copy.
  */
 export function pruneToolResponse(
   response: unknown,
@@ -31,10 +37,16 @@ export function pruneToolResponse(
   }
   if (Array.isArray(response)) return pruneBlocks(response, max);
   if (typeof response === 'object' && response !== null) {
-    const content = (response as { content?: unknown }).content;
-    if (Array.isArray(content)) {
-      const pruned = pruneBlocks(content, max);
-      return pruned ? { ...(response as object), content: pruned } : undefined;
+    const r = response as { content?: unknown; structuredContent?: unknown };
+    if (r.structuredContent !== undefined) {
+      const json = JSON.stringify(r.structuredContent);
+      if (json.length <= max) return undefined;
+      const { structuredContent: _drop, ...rest } = r;
+      return { ...rest, content: [{ type: 'text', text: truncate(json, max) }] };
+    }
+    if (Array.isArray(r.content)) {
+      const pruned = pruneBlocks(r.content, max);
+      return pruned ? { ...r, content: pruned } : undefined;
     }
     const json = JSON.stringify(response);
     return json.length > max ? truncate(json, max) : undefined;
@@ -43,11 +55,11 @@ export function pruneToolResponse(
 }
 
 /**
- * PostToolUse hook (context management): any oversized tool result is cut
- * down before it enters the model's context.
+ * PostToolUse hook (context management): oversized results from our tools are
+ * cut down via hookSpecificOutput.updatedToolOutput before Claude sees them.
  */
 export function outputPrunerHook(max: number = LIMITS.prunedToolResult): HookCallback {
-  return async (input): Promise<HookJSONOutput> => {
+  return async (input, _toolUseID, _opts): Promise<HookJSONOutput> => {
     const post = input as PostToolUseHookInput;
     if (post.hook_event_name !== 'PostToolUse') return {};
     const pruned = pruneToolResponse(post.tool_response, max);

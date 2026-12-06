@@ -1,0 +1,131 @@
+# Agent SDK conventions
+
+How `libs/agent` and its callers use the Claude Agent SDK, which official docs page each rule comes
+from, and the file that implements it. Installed: `@anthropic-ai/claude-agent-sdk` **0.3.337**
+(latest at the time of writing; every option below is supported by it, no upgrade needed).
+
+Docs: [custom-tools] · [permissions] · [hooks] · [skills] · [subagents] · [sessions] ·
+[typescript] · [structured-outputs]
+
+[custom-tools]: https://code.claude.com/docs/en/agent-sdk/custom-tools
+[permissions]: https://code.claude.com/docs/en/agent-sdk/permissions
+[hooks]: https://code.claude.com/docs/en/agent-sdk/hooks
+[skills]: https://code.claude.com/docs/en/agent-sdk/skills
+[subagents]: https://code.claude.com/docs/en/agent-sdk/subagents
+[sessions]: https://code.claude.com/docs/en/agent-sdk/sessions
+[typescript]: https://code.claude.com/docs/en/agent-sdk/typescript
+[structured-outputs]: https://code.claude.com/docs/en/agent-sdk/structured-outputs
+
+## Step 0 — where the code differed from the docs (before this change)
+
+| #   | Area        | Before                                                                                | Convention                                                                                  | Status                                 |
+| --- | ----------- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 1   | Tools       | MCP server named `personal`; names built ad hoc in several files                      | One server (`agent`), full names `mcp__agent__<tool>` used everywhere, defined once         | fixed                                  |
+| 2   | Tools       | Annotations only `readOnlyHint`/`destructiveHint`; no `idempotentHint`                | Accurate annotations per tool, incl. `idempotentHint`                                       | fixed                                  |
+| 3   | Tools       | Short descriptions                                                                    | Description = prompt: what / when / when not / input / returns; `.describe()` on fields     | fixed                                  |
+| 4   | Tools       | Handlers threw; wrapper returned `Error: <raw message>`                               | Return `isError: true` with a composed, actionable message                                  | fixed (category, retryable, next step) |
+| 5   | Tools       | Data returned as text/JSON strings                                                    | `structuredContent` for data results                                                        | fixed                                  |
+| 6   | Permissions | `tools` listed some built-ins; `send_email` only absent from the scheduled MCP server | `tools: []` + add back per mode; `disallowedTools` for a tool that must not be visible      | fixed                                  |
+| 7   | Hooks       | sendGuard returned no opinion on match                                                | Explicit `permissionDecision: 'allow'` on exact match, `deny` + reason otherwise            | fixed                                  |
+| 8   | Hooks       | outputPruner had no matcher (ran for every tool)                                      | Matcher `^mcp__agent__`                                                                     | fixed                                  |
+| 9   | Skills      | Local plugin + `settingSources: []`                                                   | Standard layout `.claude/skills/<name>/SKILL.md` under `cwd`, `settingSources: ['project']` | fixed                                  |
+| 10  | Skills      | Placeholder SKILL.md bodies                                                           | Goal, steps, output, example, expected tools                                                | fixed                                  |
+| 11  | Subagents   | Researcher model not configurable                                                     | `AgentDefinition.model` configurable                                                        | fixed                                  |
+| 12  | Results     | `subtype !== 'success'` collapsed into one error; `is_error` on success ignored       | Check `type === 'result'`, subtype, and `is_error`; `query()` throws after an error result  | fixed (typed `AgentRunError`)          |
+| 13  | Output      | Brief returned as free text via `save_brief`                                          | `outputFormat: { type: 'json_schema' }` → `result.structured_output`                        | fixed for the morning brief            |
+| 14  | Prompts     | No criteria, no examples, no context blocks                                           | Role, goal, criteria, output format, examples; XML context blocks; facts block per run      | fixed                                  |
+
+## Tools — [custom-tools]
+
+| Convention                                                                                                                                                                         | File                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `tool(name, description, zodShape, handler, { annotations })`, served by `createSdkMcpServer({ name: 'agent', version, tools })`                                                   | `libs/agent/src/mcp-server.ts`                                                           |
+| Full names `mcp__agent__<tool>` as constants in one place                                                                                                                          | `libs/agent/src/tool-names.ts`                                                           |
+| Annotations: read → `readOnlyHint: true`; write-reversible → `readOnlyHint: false, destructiveHint: false` (+ `idempotentHint` where true); `send_email` → `destructiveHint: true` | each tool's `annotations` in `libs/agent/src/tools/*.ts`, defaults in `tool-registry.ts` |
+| Descriptions say what / when / when not / input / returns; every zod field has `.describe()`                                                                                       | `libs/agent/src/tools/*.ts`, `libs/contracts/src/actions.ts`                             |
+| Expected failures return `isError: true` with `[category] message · retryable · next step`                                                                                         | `libs/agent/src/tool-result.ts` (`fail`, `classifyError`)                                |
+| `structuredContent` for data. Note from the docs: when it is set, **text blocks don't reach Claude**, so data tools put everything Claude needs in the structured object           | `ok()` / `data()` in `tool-result.ts`                                                    |
+| `alwaysLoad: true`: with 12 tools, keep schemas in the prompt instead of deferring them behind tool search                                                                         | `mcp-server.ts`                                                                          |
+
+## Permissions — [permissions]
+
+Evaluation order: hooks → deny rules → ask rules → permission mode → allow rules → `canUseTool`.
+
+| Convention                                                                                                                                                    | File                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `permissionMode: 'dontAsk'` on every run (headless: anything not pre-approved is denied, never prompted). Never `bypassPermissions`                           | `runner.ts`                            |
+| `tools: []` removes every built-in; modes add back only `Skill`, `Agent`, `WebSearch`, `WebFetch`                                                             | `run-profiles.ts` (`BUILTIN_TOOLS`)    |
+| `allowedTools` per profile with full names: chat = read + write-reversible + `send_email`; scheduled = read + write-reversible; execute-action = `send_email` | `run-profiles.ts`, `tool-registry.ts`  |
+| Scheduled: `send_email` also in `disallowedTools`                                                                                                             | `run-profiles.ts` (`DISALLOWED_TOOLS`) |
+| `Agent(fork)` disallowed everywhere                                                                                                                           | `run-profiles.ts`                      |
+
+## Hooks — [hooks]
+
+| Convention                                                                                                                                                                                                                                                                                    | File                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `hooks: { PreToolUse: [{ matcher, hooks: [cb], onFailure: 'block' }] }`, callbacks typed `HookCallback` `(input, toolUseID, { signal })`                                                                                                                                                      | `runner.ts`, `libs/agent/src/hooks/*` |
+| sendGuard (matcher `mcp__agent__send_email`): execute-action → `allow` only on exact match with the APPROVED row, else `deny` + reason; scheduled → `deny`; chat → no opinion (the handler only drafts). `onFailure: 'block'`: a crashing guard blocks the call instead of letting it through | `hooks/send-guard.ts`                 |
+| outputPruner: `PostToolUse`, matcher `^mcp__agent__`, replaces output with `hookSpecificOutput.updatedToolOutput`                                                                                                                                                                             | `hooks/output-pruner.ts`              |
+| Status hook: `PostToolUse` + `PostToolUseFailure` on `send_email` → SENT / FAILED                                                                                                                                                                                                             | `hooks/action-status.ts`              |
+| Hooks run in parallel: each is self-contained, no ordering assumptions                                                                                                                                                                                                                        | all hooks                             |
+| Always return an object (returning nothing counts as a failure)                                                                                                                                                                                                                               | all hooks                             |
+| **Rules that must always hold are enforced in hooks and permissions, never only in prompts**                                                                                                                                                                                                  | `CLAUDE.md`                           |
+
+## Skills — [skills]
+
+| Convention                                                                                            | File                                     |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Standard layout: `.claude/skills/<name>/SKILL.md` inside the agent home                               | `apps/agent/agent-home/.claude/skills/*` |
+| `cwd` = agent home, `settingSources: ['project']` (never `'user'`: nothing from `~/.claude` leaks in) | `runner.ts`                              |
+| `skills` option per mode: chat = all five; scheduled = what the run needs; execute-action = `[]`      | `run-profiles.ts`, `runner.ts`           |
+| `Skill` must be in an explicit `tools` list for skills to be invocable                                | `BUILTIN_TOOLS`                          |
+| Frontmatter `name` + a specific `description` (what triggers it)                                      | each `SKILL.md`                          |
+| Confirm skills loaded from the `system`/`init` message's `skills` array                               | `AgentRunner.checkInit()`                |
+| Docker image ships the agent home (`AGENT_HOME=/app/agent-home`)                                      | `docker/agent.Dockerfile`                |
+
+## Subagents — [subagents]
+
+| Convention                                                                                                                           | File                                                    |
+| ------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Defined in code via `agents` (`description`, `prompt` from a `.md` file, `tools`, `model`)                                           | `libs/agent/src/agents/researcher.ts`                   |
+| A subagent gets no parent context: the parent must pass everything in the Agent prompt                                               | `prompts/chat.system.md`, `prompts/scheduled.system.md` |
+| `Agent` only in modes that may delegate (chat, scheduled)                                                                            | `BUILTIN_TOOLS`                                         |
+| `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1` (+ concurrency cap) added to the explicit SDK env (TS `env` replaces the whole environment) | `libs/agent/src/sdk-env.ts`                             |
+| A subagent's `tools` restricts but doesn't pre-approve: its tools are in the parent's `allowedTools`                                 | `run-profiles.ts`                                       |
+
+## Sessions & results — [sessions], [typescript], [structured-outputs]
+
+| Convention                                                                                                                                                                                                                                                     | File                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Chat: one `query()` per message, continue with `resume: sessionId`; nothing stored by us                                                                                                                                                                       | `apps/agent/src/chat/chat.controller.ts`, `runner.ts`                         |
+| `persistSession: false` for scheduled / execute-action                                                                                                                                                                                                         | `runner.ts`                                                                   |
+| `maxTurns`, `maxBudgetUsd` per mode; model per mode and for the researcher via env                                                                                                                                                                             | `run-profiles.ts`, `agent.module.ts`                                          |
+| Handle `type === 'result'` → `subtype` (`success` / `error_*`) and `is_error`; wrap the loop in try/catch (`query()` throws after an error result); map to `AgentRunError` codes                                                                               | `runner.ts`, `errors.ts`                                                      |
+| Morning brief: `outputFormat: { type: 'json_schema', schema }` with `z.toJSONSchema(..., { target: 'draft-7' })`; read `result.structured_output`, validate again with zod. The SDK re-prompts on mismatch and ends with `error_max_structured_output_retries` | `libs/agent/src/brief-output.ts`, `apps/agent/src/jobs/run-brief.consumer.ts` |
+| Hide the SDK's own `StructuredOutput` tool call from the chat stream                                                                                                                                                                                           | `events.ts`                                                                   |
+
+## Prompts (course practice)
+
+| Practice                                                                                         | File                                                           |
+| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| System prompts in `.md`: role, goal, explicit criteria, output format, 1–2 examples              | `libs/agent/prompts/*.system.md`                               |
+| XML tags for context blocks: `<topics>`, `<watchlist>`, `<deadlines>`, `<facts>`                 | `prompts/run-brief.task.md`, `run-alerts.task.md`, `runner.ts` |
+| A short persistent-facts block (from `remember`) is prepended to each new run instead of history | `runner.ts` (`factsBlock`)                                     |
+
+## Could not apply / deviations
+
+- **Auth.** The docs recommend API-key auth for apps that serve other users. This is a single-user
+  tool on the owner's subscription, so it keeps `CLAUDE_CODE_OAUTH_TOKEN` by design.
+- **CLAUDE.md from parent directories in local dev.** With `settingSources: ['project']`, Claude Code
+  loads `CLAUDE.md` from `cwd` and its parents. In Docker the agent home (`/app/agent-home`) has no
+  parents with a `CLAUDE.md`. In local dev the agent home sits inside this repo, so the repo's
+  developer `CLAUDE.md` would be loaded too. Set `AGENT_HOME` to a copy outside the repo for dev if
+  that matters.
+- **Skills check at startup.** `initializationResult()` doesn't list skills, and the `system/init`
+  message only arrives once a prompt is sent (a model turn). So skills are verified on every run's
+  init message rather than with a free startup probe.
+- **`recall` annotations.** It's classed as write-reversible by the spec but never writes, so it's
+  annotated `readOnlyHint: true` — the docs require annotations to match what the handler does.
+- **Unverified until a real run:** whether an MCP `isError` result fires `PostToolUse` or
+  `PostToolUseFailure` (the status hook handles both), and the exact shape of `tool_response` the
+  pruner receives for MCP tools (it handles strings, `{ content }` and `{ structuredContent }`).

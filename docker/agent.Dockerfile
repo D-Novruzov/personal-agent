@@ -36,6 +36,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 WORKDIR /app
 COPY --from=build --chown=node:node /app .
 COPY --from=build --chown=node:node /repo/apps/web/dist ./public
+# Agent home: SDK cwd with .claude/skills (settingSources: ['project']).
+COPY --from=build --chown=node:node /repo/apps/agent/agent-home ./agent-home
+ENV AGENT_HOME=/app/agent-home
 ENV WEB_DIST_PATH=/app/public
 COPY --chmod=0755 docker/agent-entrypoint.sh /usr/local/bin/agent-entrypoint.sh
 USER node

@@ -1,13 +1,13 @@
 import type { AutonomyLevel, RunMode } from './modes';
+import { BUILTIN, MCP } from './tool-names';
 
 /**
- * Run profiles = the permission model. A tool is visible to a run only if its
- * autonomy level is in the run's profile.
+ * Run profiles = the permission model (permissions docs).
  *
- * - chat:           read + write-reversible + gated (send_email only DRAFTS here:
- *                   it creates a PENDING action and returns "awaiting approval")
- * - scheduled:      read + write-reversible (no send_email at all)
- * - execute-action: gated only (send_email, checked by the sendGuard hook)
+ * - chat:           read + write-reversible + gated. send_email only DRAFTS here
+ *                   (creates a PENDING action, returns "awaiting approval").
+ * - scheduled:      read + write-reversible. send_email is also in disallowedTools.
+ * - execute-action: gated only (send_email, checked by the sendGuard hook).
  */
 export const RUN_PROFILES: Readonly<Record<RunMode, readonly AutonomyLevel[]>> = {
   chat: ['read', 'write-reversible', 'gated'],
@@ -16,18 +16,50 @@ export const RUN_PROFILES: Readonly<Record<RunMode, readonly AutonomyLevel[]>> =
 };
 
 /**
- * Built-in Claude Code tools per mode. Everything else (Bash, Edit, Write, …)
- * is unavailable. `Agent` lets the main loop delegate to the researcher subagent.
+ * Built-ins added back on top of `tools: []` (which removes them all).
+ * - Skill: required in an explicit tools list for skills to be invocable.
+ * - Agent: only where delegation to the researcher is allowed.
+ * - WebSearch/WebFetch: the researcher's tools; a subagent's `tools` doesn't
+ *   pre-approve, so they must be allowed for the run.
  */
 export const BUILTIN_TOOLS: Readonly<Record<RunMode, readonly string[]>> = {
-  chat: ['Agent', 'WebSearch', 'WebFetch'],
-  scheduled: ['Agent', 'WebSearch', 'WebFetch'],
+  chat: [BUILTIN.SKILL, BUILTIN.AGENT, BUILTIN.WEB_SEARCH, BUILTIN.WEB_FETCH],
+  scheduled: [BUILTIN.SKILL, BUILTIN.AGENT, BUILTIN.WEB_SEARCH, BUILTIN.WEB_FETCH],
   'execute-action': [],
 };
 
-/** Modes that may delegate to subagents and use skills. */
-export const USES_SKILLS_AND_SUBAGENTS: Readonly<Record<RunMode, boolean>> = {
-  chat: true,
-  scheduled: true,
-  'execute-action': false,
+/** Deny rules. A forked subagent would copy the whole conversation; never allowed. */
+export const DISALLOWED_TOOLS: Readonly<Record<RunMode, readonly string[]>> = {
+  chat: ['Agent(fork)'],
+  scheduled: ['Agent(fork)', MCP.SEND_EMAIL],
+  'execute-action': ['Agent(fork)'],
+};
+
+/** Skills enabled per mode. Scheduled runs pass the ones they need per request. */
+export const ALL_SKILLS = [
+  'morning-brief',
+  'inbox-triage',
+  'deadline-extraction',
+  'email-reply',
+  'stock-research',
+] as const;
+export type SkillName = (typeof ALL_SKILLS)[number];
+
+export const SKILLS: Readonly<Record<RunMode, 'per-request' | readonly SkillName[]>> = {
+  chat: ALL_SKILLS,
+  scheduled: 'per-request',
+  'execute-action': [],
+};
+
+export const MAX_TURNS: Readonly<Record<RunMode, number>> = {
+  chat: 20,
+  scheduled: 40,
+  'execute-action': 3,
+};
+
+/** Spend cap per run (USD, the SDK's estimate, subagents included). */
+export const MAX_BUDGET_USD: Readonly<Record<RunMode, number>> = {
+  chat: 1,
+  scheduled: 2,
+  'execute-action': 0.25,
 };

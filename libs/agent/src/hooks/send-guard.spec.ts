@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { HookJSONOutput } from '../sdk';
 import { FakeActions } from '../test-fakes';
-import { qualify } from '../tool-registry';
-import { evaluateSendGuard, mismatchedFields, sendGuardHook } from './send-guard';
+import { MCP } from '../tool-names';
+import {
+  evaluateSendGuard,
+  mismatchedFields,
+  SEND_EMAIL_MATCHER,
+  sendGuardHook,
+  type SendGuardContext,
+} from './send-guard';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const payload = {
@@ -19,7 +26,29 @@ function setup(status: 'APPROVED' | 'PENDING' | 'SENT' = 'APPROVED') {
   return actions;
 }
 
-describe('sendGuard', () => {
+const callHook = (ctx: SendGuardContext, tool_input: unknown) =>
+  sendGuardHook(ctx)(
+    {
+      hook_event_name: 'PreToolUse',
+      tool_name: MCP.SEND_EMAIL,
+      tool_input,
+      tool_use_id: 't',
+      session_id: 's',
+      transcript_path: '',
+      cwd: '',
+    },
+    't',
+    { signal: new AbortController().signal },
+  );
+
+const decision = (out: HookJSONOutput) =>
+  (
+    out as {
+      hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string };
+    }
+  ).hookSpecificOutput;
+
+describe('sendGuard decision', () => {
   it('allows the send when every argument exactly matches the APPROVED action', async () => {
     const d = await evaluateSendGuard(
       { mode: 'execute-action', actionId: ID, actions: setup() },
@@ -56,7 +85,7 @@ describe('sendGuard', () => {
     expect(d).toEqual({ kind: 'allow-send' });
   });
 
-  it('denies in execute-action mode when the action is not APPROVED', async () => {
+  it('denies when the action is not APPROVED, missing or not bound', async () => {
     for (const status of ['PENDING', 'SENT'] as const) {
       const d = await evaluateSendGuard(
         { mode: 'execute-action', actionId: ID, actions: setup(status) },
@@ -64,9 +93,6 @@ describe('sendGuard', () => {
       );
       expect(d.kind).toBe('deny');
     }
-  });
-
-  it('denies in execute-action mode without a bound or existing action', async () => {
     expect((await evaluateSendGuard({ mode: 'execute-action', actions: setup() }, args)).kind).toBe(
       'deny',
     );
@@ -89,27 +115,41 @@ describe('sendGuard', () => {
     const d = await evaluateSendGuard({ mode: 'chat', actionId: ID, actions: setup() }, args);
     expect(d).toEqual({ kind: 'allow-draft' });
   });
+});
 
-  it('the PreToolUse hook emits a deny decision on mismatch and nothing on match', async () => {
-    const hook = sendGuardHook({ mode: 'execute-action', actionId: ID, actions: setup() });
-    const call = (tool_input: unknown) =>
-      hook(
-        {
-          hook_event_name: 'PreToolUse',
-          tool_name: qualify('send_email'),
-          tool_input,
-          tool_use_id: 't',
-          session_id: 's',
-          transcript_path: '',
-          cwd: '',
-        },
-        't',
-        { signal: new AbortController().signal },
-      );
-    expect(await call(args)).toEqual({});
-    const denied = (await call({ ...args, to: ['x@evil.example'] })) as {
-      hookSpecificOutput: { permissionDecision: string };
-    };
-    expect(denied.hookSpecificOutput.permissionDecision).toBe('deny');
+describe('sendGuard PreToolUse hook', () => {
+  it('matches the full tool name', () => {
+    expect(SEND_EMAIL_MATCHER).toBe('mcp__agent__send_email');
+  });
+
+  it('exact match → permissionDecision "allow"', async () => {
+    const out = await callHook({ mode: 'execute-action', actionId: ID, actions: setup() }, args);
+    expect(decision(out)).toMatchObject({ permissionDecision: 'allow' });
+  });
+
+  it('mismatch → "deny" with a reason naming the field', async () => {
+    const out = await callHook(
+      { mode: 'execute-action', actionId: ID, actions: setup() },
+      {
+        ...args,
+        to: ['x@evil.example'],
+      },
+    );
+    expect(decision(out)).toMatchObject({ permissionDecision: 'deny' });
+    expect(decision(out)!.permissionDecisionReason).toMatch(/to/);
+  });
+
+  it('scheduled → "deny"; chat → no opinion (the call only drafts)', async () => {
+    expect(decision(await callHook({ mode: 'scheduled', actions: setup() }, args))).toMatchObject({
+      permissionDecision: 'deny',
+    });
+    expect(await callHook({ mode: 'chat', actions: setup() }, args)).toEqual({});
+  });
+
+  it('crash → the callback throws (never allows), so onFailure: "block" blocks the send', async () => {
+    const broken = { findById: async () => Promise.reject(new Error('db down')) };
+    await expect(
+      callHook({ mode: 'execute-action', actionId: ID, actions: broken }, args),
+    ).rejects.toThrow('db down');
   });
 });

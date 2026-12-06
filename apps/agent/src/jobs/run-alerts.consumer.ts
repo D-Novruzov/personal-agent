@@ -1,41 +1,46 @@
-import { Injectable } from '@nestjs/common';
-import { AgentRunner, PromptLoader } from '@agent/agent';
-import type { JobHandler } from '@agent/core';
+import { Inject, Injectable } from '@nestjs/common';
+import { AgentRunner, MCP, PromptLoader } from '@agent/agent';
+import { WATCHLIST_REPOSITORY } from '@agent/core';
+import type { JobHandler, WatchlistRepository } from '@agent/core';
 import { runAlertsPayloadSchema, type RunAlertsPayload } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
+import { renderWatchlist } from './context-blocks';
 
-const ALERT_TOOLS = ['get_quote', 'get_company_news', 'notify_user', 'recall'];
+const ALERT_TOOLS = [MCP.GET_QUOTE, MCP.GET_COMPANY_NEWS, MCP.NOTIFY_USER, MCP.RECALL];
 
 /**
- * run-alerts -> AgentRunner (scheduled, stock-research skill). Thresholds and
- * due deadlines were computed by the scheduler's alert rules; the agent checks
- * quotes and decides what is worth a notification.
+ * run-alerts -> AgentRunner (scheduled, stock-research skill). Due deadlines
+ * were computed by the scheduler's alert rules; drop alerts are evaluated by
+ * get_quote. The agent decides what is worth a notification.
  */
 @Injectable()
 export class RunAlertsConsumer implements JobHandler<RunAlertsPayload> {
   readonly name = JOB_NAMES.RUN_ALERTS;
   private readonly prompts = new PromptLoader();
 
-  constructor(private readonly runner: AgentRunner) {}
+  constructor(
+    private readonly runner: AgentRunner,
+    @Inject(WATCHLIST_REPOSITORY) private readonly watchlist: WatchlistRepository,
+  ) {}
 
   async handle(raw: RunAlertsPayload): Promise<void> {
     const p = runAlertsPayloadSchema.parse(raw);
+    const items = await this.watchlist.list();
     const deadlines = p.dueDeadlines.length
-      ? p.dueDeadlines.map((d) => `   - ${d.title} (due ${d.dueAt})`).join('\n')
-      : '   - none';
+      ? p.dueDeadlines.map((d) => `- ${d.title} — due ${d.dueAt}`).join('\n')
+      : '- none';
 
-    const result = await this.runner.run({
+    await this.runner.run({
       mode: 'scheduled',
-      skill: 'stock-research',
+      skills: ['stock-research'],
       allowedTools: ALERT_TOOLS,
       prompt: this.prompts.render('run-alerts.task.md', {
         date: p.requestedAt.slice(0, 10),
         defaultPct: String(p.dropAlert.defaultPct),
-        overrides: JSON.stringify(p.dropAlert.overrides),
+        watchlist: renderWatchlist(items, p.dropAlert.defaultPct),
         warningHours: String(p.deadlineWarningHours),
         deadlines,
       }),
     });
-    if (result.isError) throw new Error(`alerts run failed: ${result.text}`);
   }
 }

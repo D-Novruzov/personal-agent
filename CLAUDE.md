@@ -12,12 +12,26 @@ Personal agent built on the Claude Agent SDK. Read `docs/architecture.md` before
 - `libs/contracts` — zod schemas: env, job payloads, HTTP/SSE contract.
 - `libs/db` (Prisma), `libs/queue` (pg-boss), `libs/gmail`, `libs/market` — adapters.
 
+## SDK conventions
+
+Follow the official Agent SDK docs; `docs/sdk-conventions.md` maps each decision to its docs page.
+Keep it updated when you change how `AgentRunner` configures the SDK.
+
+- **Prompts give guidance; code gives guarantees.** Rules that must always hold (sending email,
+  approvals, which tools a mode may use) are enforced in hooks and permissions (`tools`,
+  `allowedTools`, `disallowedTools`, `permissionMode: 'dontAsk'`, the `sendGuard` hook with
+  `onFailure: 'block'`) — never only in a prompt.
+- Refer to tools by their full name (`mcp__agent__<tool>`) from `libs/agent/src/tool-names.ts`.
+- Tool descriptions are prompts (what / when / when not / input / returns); every zod field gets `.describe()`.
+- Expected tool failures return `fail(category, message, { retryable, next })`, never throw.
+- Hooks run in parallel: each must work on its own, with no ordering assumptions.
+
 ## Architecture rules
 
 - Agent-first: never hard-code a business workflow in a controller or job consumer. Consumers only start `AgentRunner` with a mode/skill; behaviour lives in tools, skills and prompts.
 - Every run goes through `AgentRunner` (`libs/agent/src/runner.ts`). Do not call `query()` anywhere else.
-- New capability = a tool in `libs/agent/src/tools/*` with a zod schema, description and autonomy level (`read` / `write-reversible` / `gated`). Tool handlers return trimmed text, never raw payloads.
-- Prompts live in `libs/agent/prompts/*.md`; skills in `libs/agent/skills/<name>/SKILL.md`. Never inline prompts in code.
+- New capability = a tool in `libs/agent/src/tools/*` with a zod schema, description, autonomy level (`read` / `write-reversible` / `gated`) and accurate annotations. Handlers return only the fields the agent needs (`data()` → `structuredContent`), never raw payloads.
+- Prompts live in `libs/agent/prompts/*.md`; skills in `apps/agent/agent-home/.claude/skills/<name>/SKILL.md` (the SDK `cwd`). Never inline prompts in code.
 - Topics are data (`Topic` table). Adding a topic must not need a code change.
 - Containers communicate only through Postgres (pg-boss jobs, `actions` table). No HTTP between services.
 - Ports & adapters: depend on interfaces + tokens from `libs/core`; bind adapters only in `apps/agent/src/adapters/adapters.module.ts`.

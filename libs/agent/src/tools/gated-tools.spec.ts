@@ -10,6 +10,7 @@ const args = {
   subject: 'Re: role',
   body: 'Tuesday works.',
 };
+const text = (r: { content: Array<{ text: string }> }) => r.content[0]!.text;
 
 class RecordingSender implements MailSender {
   sent: unknown[] = [];
@@ -25,26 +26,40 @@ describe('send_email handler', () => {
     const sender = new RecordingSender();
     const [tool] = gatedTools({ actions, sender } as unknown as ToolDeps);
     const out = await tool!.handler(args, { mode: 'chat' });
-    expect(out).toMatch(/awaiting the user's approval/i);
+    expect(out.isError).toBeUndefined();
+    expect(text(out)).toMatch(/waiting in Approvals; nothing has been sent/);
     expect(sender.sent).toHaveLength(0);
     const pending = await actions.listByStatus('PENDING');
     expect(pending).toHaveLength(1);
     expect(pending[0]!.payload).toEqual({ to: args.to, subject: args.subject, body: args.body });
   });
 
-  it('in execute-action re-checks the approved row before sending', async () => {
+  it('in execute-action re-checks the approved row: mismatch is an isError result, not a throw', async () => {
     const actions = new FakeActions();
     const { account: _a, ...payload } = args;
     actions.seed({ id: 'x', account: 'PERSONAL', payload });
     const sender = new RecordingSender();
     const [tool] = gatedTools({ actions, sender } as unknown as ToolDeps);
-    await expect(
-      tool!.handler({ ...args, body: 'changed' }, { mode: 'execute-action', actionId: 'x' }),
-    ).rejects.toThrowError(/send refused/);
-    expect(sender.sent).toHaveLength(0);
-    await expect(tool!.handler(args, { mode: 'execute-action', actionId: 'x' })).resolves.toMatch(
-      /Sent/,
+
+    const refused = await tool!.handler(
+      { ...args, body: 'changed' },
+      { mode: 'execute-action', actionId: 'x' },
     );
+    expect(refused.isError).toBe(true);
+    expect(text(refused)).toMatch(/^\[validation\] send refused: .*body/);
+    expect(text(refused)).toContain('retryable: no');
+    expect(sender.sent).toHaveLength(0);
+
+    const sent = await tool!.handler(args, { mode: 'execute-action', actionId: 'x' });
+    expect(text(sent)).toMatch(/Sent/);
     expect(sender.sent).toHaveLength(1);
+  });
+
+  it('in scheduled mode it refuses', async () => {
+    const sender = new RecordingSender();
+    const [tool] = gatedTools({ actions: new FakeActions(), sender } as unknown as ToolDeps);
+    const r = await tool!.handler(args, { mode: 'scheduled' });
+    expect(r.isError).toBe(true);
+    expect(sender.sent).toHaveLength(0);
   });
 });

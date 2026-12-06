@@ -27,6 +27,13 @@ export const agentEnvSchema = z
     GMAIL_PERSONAL_SEND_REFRESH_TOKEN: required('GMAIL_PERSONAL_SEND_REFRESH_TOKEN'),
     GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN'),
     FINNHUB_API_KEY: required('FINNHUB_API_KEY'),
+    // Agent SDK: skills directory (SDK cwd) and optional model overrides.
+    AGENT_HOME: z.string().optional(),
+    AGENT_MODEL: z.string().optional(),
+    AGENT_MODEL_CHAT: z.string().optional(),
+    AGENT_MODEL_SCHEDULED: z.string().optional(),
+    AGENT_MODEL_EXECUTE_ACTION: z.string().optional(),
+    AGENT_MODEL_RESEARCHER: z.string().optional(),
     // Web push is not wired yet; optional until it is.
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),

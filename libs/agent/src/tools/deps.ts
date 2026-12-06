@@ -30,6 +30,9 @@ export const SETTING_KEYS = {
   deadlineWarningHours: 'deadlineWarningHours',
 } as const;
 
+/** Settings-key prefix for remember/recall facts. */
+export const MEMORY_PREFIX = 'memory:';
+
 export async function numberSetting(
   settings: SettingsRepository,
   key: string,
@@ -39,7 +42,7 @@ export async function numberSetting(
   return typeof value === 'number' ? value : fallback;
 }
 
-/** A revoked Google grant becomes a user notification, not a silent failure. */
+/** A revoked Google grant notifies the user, then propagates (classified as `auth`). */
 export async function withReauth<T>(
   deps: Pick<ToolDeps, 'notifier'>,
   fn: () => Promise<T>,

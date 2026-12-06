@@ -66,7 +66,7 @@ export interface Topic {
   skill: string;
   /** Free-text guidance appended to the run prompt for this topic. */
   instructions: string;
-  /** Tool names (short form, e.g. "get_quote") this topic may use. */
+  /** Full MCP tool names (e.g. "mcp__agent__get_quote") this topic may use. */
   allowedTools: string[];
   createdAt: Date;
   updatedAt: Date;
