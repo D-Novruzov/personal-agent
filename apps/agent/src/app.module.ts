@@ -12,6 +12,9 @@ import { ChatModule } from './chat/chat.module';
 import { validate } from './config/env';
 import { HealthController } from './health/health.controller';
 import { JobsModule } from './jobs/jobs.module';
+import { DeadlinesModule } from './deadlines/deadlines.module';
+import { SettingsModule } from './settings/settings.module';
+import { WatchlistModule } from './watchlist/watchlist.module';
 
 // Where the built PWA (apps/web/dist) lives. In Docker it is copied to
 // /app/public (WEB_DIST_PATH); in local dev it is the workspace build output.
@@ -41,6 +44,9 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
     ChatModule,
     BriefModule,
     ActionsModule,
+    DeadlinesModule,
+    SettingsModule,
+    WatchlistModule,
     JobsModule,
   ],
   controllers: [HealthController],

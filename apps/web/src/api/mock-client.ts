@@ -4,6 +4,7 @@ import type {
   ActionStatus,
   Brief,
   ChatHandlers,
+  CreateActionRequest,
   Deadline,
   DeadlineStatus,
   EmailActionPayload,
@@ -34,11 +35,7 @@ const SAMPLE_BRIEF = `# Morning brief
 - 2 deadlines inside your warning window (see Deadlines).
 `;
 
-/**
- * In-memory adapter used by default (VITE_API_MODE=mock). Realistic data so the
- * whole UI is exercisable with no backend. State mutates within a session so
- * approve/edit/add actually change what you see.
- */
+/** In-memory adapter for tests and explicit development use; never production. */
 export class MockApiClient implements ApiClient {
   private brief: Brief = { content: SAMPLE_BRIEF, createdAt: nowIso() };
 
@@ -112,11 +109,8 @@ export class MockApiClient implements ApiClient {
   ];
 
   private settings: Settings = {
-    briefTime: '07:30',
-    briefDays: [1, 2, 3, 4, 5],
     alertDropPctDefault: 5,
-    deadlineWarningHours: 72,
-    voiceLanguage: 'en-US',
+    deadlineWarningHours: 48,
   };
 
   async getLatestBrief(): Promise<Brief> {
@@ -153,6 +147,19 @@ export class MockApiClient implements ApiClient {
   async listActions(status: ActionStatus): Promise<Action[]> {
     await sleep(100);
     return this.actions.filter((a) => a.status === status);
+  }
+
+  async createAction(request: CreateActionRequest): Promise<Action> {
+    const action: Action = {
+      id: `act_${Math.random().toString(36).slice(2, 10)}`,
+      type: 'SEND_EMAIL',
+      account: request.account,
+      status: 'PENDING',
+      createdAt: nowIso(),
+      payload: request.payload,
+    };
+    this.actions.unshift(action);
+    return action;
   }
 
   async updateAction(id: string, payload: EmailActionPayload): Promise<Action> {

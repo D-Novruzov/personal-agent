@@ -3,6 +3,7 @@ import type {
   ActionStatus,
   Brief,
   ChatHandlers,
+  CreateActionRequest,
   Deadline,
   DeadlineStatus,
   EmailActionPayload,
@@ -15,11 +16,9 @@ import type {
 import type { ChatRequest } from '@agent/contracts';
 
 /**
- * The port the whole UI depends on. Two adapters implement it:
- *   - MockApiClient — in-memory, used by default (VITE_API_MODE=mock)
- *   - HttpApiClient — real fetch + SSE against /api (VITE_API_MODE=http)
+ * The port the whole UI depends on. HttpApiClient is used by the app; the
+ * in-memory adapter is retained for tests and explicit development use only.
  *
- * Swapping backends is therefore a config change, never a code change.
  * Components must go through hooks that use this interface — never fetch().
  */
 export interface ApiClient {
@@ -31,6 +30,7 @@ export interface ApiClient {
   chat(req: ChatRequest, handlers: ChatHandlers, signal?: AbortSignal): Promise<void>;
 
   // Approvals
+  createAction(request: CreateActionRequest): Promise<Action>;
   listActions(status: ActionStatus): Promise<Action[]>;
   updateAction(id: string, payload: EmailActionPayload): Promise<Action>;
   approveAction(id: string): Promise<void>;

@@ -49,6 +49,7 @@ export interface DeadlineRepository {
   findById(id: string): Promise<Deadline | null>;
   findBySourceMsgId(sourceMsgId: string): Promise<Deadline | null>;
   listOpen(): Promise<Deadline[]>;
+  listAll(): Promise<Deadline[]>;
   updateStatus(id: string, status: DeadlineStatus): Promise<Deadline>;
 }
 

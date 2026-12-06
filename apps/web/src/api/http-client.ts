@@ -3,6 +3,7 @@ import {
   actionSchema,
   briefSchema,
   chatRequestSchema,
+  createActionRequestSchema,
   deadlineListSchema,
   deadlineSchema,
   healthResponseSchema,
@@ -20,6 +21,7 @@ import type {
   ActionStatus,
   Brief,
   ChatHandlers,
+  CreateActionRequest,
   Deadline,
   DeadlineStatus,
   EmailActionPayload,
@@ -55,6 +57,12 @@ export class HttpApiClient implements ApiClient {
 
   private async parse<T>(res: Response, schema: ZodType<T>): Promise<T> {
     if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!contentType.toLowerCase().includes('json')) {
+      throw new Error(
+        `API returned ${contentType || 'an unknown content type'} instead of JSON. Confirm the agent API is serving /api.`,
+      );
+    }
     return schema.parse(await res.json());
   }
 
@@ -91,6 +99,10 @@ export class HttpApiClient implements ApiClient {
 
   listActions(status: ActionStatus): Promise<Action[]> {
     return this.getJson(`/actions?status=${status}`, actionListSchema);
+  }
+
+  createAction(request: CreateActionRequest): Promise<Action> {
+    return this.send('POST', '/actions', actionSchema, createActionRequestSchema.parse(request));
   }
 
   updateAction(id: string, payload: EmailActionPayload): Promise<Action> {

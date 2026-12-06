@@ -6,6 +6,7 @@ export type {
   RunBriefResponse,
   ChatRequest,
   ChatEvent,
+  CreateActionRequest,
   Action,
   ActionStatus,
   ActionType,
@@ -20,6 +21,9 @@ export type {
   PushScreen,
   HealthResponse,
 } from '@agent/contracts';
+
+/** The agent's display name (the same constant the system prompts use). */
+export { AGENT_NAME } from '@agent/contracts';
 
 /** Callbacks a caller supplies to consume a streamed chat response. */
 export interface ChatHandlers {

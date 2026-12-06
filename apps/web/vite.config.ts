@@ -3,12 +3,19 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tsconfigPaths from 'vite-tsconfig-paths';
 import { VitePWA } from 'vite-plugin-pwa';
+// Relative import: the config runs in Node, outside the app's path aliases.
+import { AGENT_NAME } from '../../libs/contracts/src/identity';
 
 // The dev server proxies /api to the api service so `http` API mode works
 // locally without CORS. In `mock` mode (default) no network calls are made.
 export default defineConfig({
   plugins: [
     react(),
+    // index.html uses %AGENT_NAME% for the title.
+    {
+      name: 'agent-name',
+      transformIndexHtml: (html) => html.replaceAll('%AGENT_NAME%', AGENT_NAME),
+    },
     // Resolves the @agent/contracts path alias from tsconfig.json to source.
     tsconfigPaths(),
     VitePWA({
@@ -23,14 +30,14 @@ export default defineConfig({
       devOptions: { enabled: true, type: 'module' },
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: 'Personal Agent',
-        short_name: 'Agent',
-        description: 'Your personal agent: brief, chat, approvals, deadlines.',
+        name: `${AGENT_NAME} // Daily Brief`,
+        short_name: AGENT_NAME,
+        description: `${AGENT_NAME} — your personal agent: daily brief, inbox triage and markets.`,
         display: 'standalone',
         start_url: '/',
         scope: '/',
-        background_color: '#0b0f17',
-        theme_color: '#0b0f17',
+        background_color: '#090B0E',
+        theme_color: '#090B0E',
         icons: [
           { src: 'pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png' },

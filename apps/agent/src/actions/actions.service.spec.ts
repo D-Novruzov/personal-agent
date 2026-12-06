@@ -21,8 +21,19 @@ class FakeActions implements ActionRepository {
       decidedAt: null,
     });
   }
-  async create(_d: NewAction): Promise<Action> {
-    throw new Error('unused');
+  async create(data: NewAction): Promise<Action> {
+    const row: Action = {
+      id: '33333333-3333-4333-8333-333333333333',
+      type: data.type,
+      account: data.account,
+      payload: data.payload,
+      status: 'PENDING',
+      error: null,
+      createdAt: new Date(),
+      decidedAt: null,
+    };
+    this.rows.set(row.id, row);
+    return row;
   }
   async findById(id: string) {
     return this.rows.get(id) ?? null;
@@ -56,6 +67,31 @@ function setup(status?: ActionStatus) {
   const controller = new ActionsController(new ActionsService(actions, queue));
   return { actions, queue, controller };
 }
+
+describe('POST /actions', () => {
+  it('creates a PENDING draft without enqueuing a send', async () => {
+    const { actions, queue, controller } = setup();
+    const created = await controller.create({
+      account: 'UNIVERSITY',
+      payload: { to: ['professor@uni.example.edu'], subject: 'Re: Project', body: 'Thanks.' },
+    });
+    expect(created.status).toBe('PENDING');
+    expect(created.account).toBe('UNIVERSITY');
+    expect(queue.jobs).toHaveLength(0);
+    expect(await actions.findById(created.id)).toMatchObject({ status: 'PENDING' });
+  });
+
+  it('rejects invalid email payloads', async () => {
+    const { controller, queue } = setup();
+    await expect(
+      controller.create({
+        account: 'PERSONAL',
+        payload: { to: ['not-an-email'], subject: 's', body: 'b' },
+      }),
+    ).rejects.toThrow();
+    expect(queue.jobs).toHaveLength(0);
+  });
+});
 
 describe('POST /actions/:id/approve', () => {
   it('marks the action APPROVED and enqueues exactly one execute-approved-action job', async () => {

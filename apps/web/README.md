@@ -1,6 +1,6 @@
 # @agent/web — PWA frontend (M6a)
 
-Installable React PWA: **Chat**, **Brief**, **Approvals**, **Deadlines**,
+Installable React PWA: **Dashboard**, **Chat**, **Brief**, **Approvals**, **Deadlines**,
 **Settings**. It talks to the `agent` service over HTTP under `/api/*` — never to
 the scheduler or the database.
 
@@ -11,10 +11,10 @@ the scheduler or the database.
   `api` later. HTTP responses are validated against those schemas at runtime.
 - **Adapter pattern for the backend.** `src/api/client.ts` defines the
   `ApiClient` port. Two adapters implement it:
-  - `MockApiClient` — in-memory, realistic data (default).
+  - `MockApiClient` — in-memory data for tests and explicit development use;
+    production builds always enforce HTTP.
   - `HttpApiClient` — real `fetch` + SSE parsing, validates responses.
-    The factory in `src/api/index.ts` picks one from `VITE_API_MODE`. **Switching
-    to the real backend is a config change, not a code change.**
+    The application always uses HTTP; production builds explicitly enforce it.
 - **Components never call `fetch`.** They go through React Query hooks
   (`src/hooks/queries.ts`) that use the injected `ApiClient`. Enforced by
   ESLint: `apps/web` may import only `@agent/contracts` from `libs/*`.
@@ -26,20 +26,24 @@ the scheduler or the database.
 ## Run it
 
 ```bash
-# mock mode (default) — no backend needed
+# Live API mode (default) — the agent API must be running on :3000
 pnpm --filter @agent/web dev
 # → http://localhost:5173
 ```
 
-### Switch to the real backend (http mode)
+The dashboard opens at `/` and provides Executive Bento, Morning Digest, and
+Command Center views. Composing from its safety modal creates a **pending
+approval draft**; nothing is sent until the user explicitly approves it in
+Approvals.
 
-```bash
-# start the api on :3000 first, then:
-VITE_API_MODE=http pnpm --filter @agent/web dev
-```
+Dashboard sections display API results only: deadlines, watchlist symbols and
+alert thresholds, pending email actions, and the latest saved brief. Quotes,
+unread inbox listings, and a separate news feed are not currently exposed as
+dashboard API resources; use Command Center chat to ask the configured agent
+to retrieve email or market information. When an endpoint has no data or
+fails, the dashboard shows an empty or error state rather than sample records.
 
-In http mode the dev server proxies `/api` → `http://localhost:3000` (see
-`vite.config.ts`). You can also set `VITE_API_MODE=http` in `apps/web/.env`.
+The dev server proxies `/api` → `http://localhost:3000` (see `vite.config.ts`).
 
 ## Test / build
 
@@ -66,5 +70,4 @@ The production build is served by the `agent` service at `/` (see
 
 | Var                     | Values           | Meaning                            |
 | ----------------------- | ---------------- | ---------------------------------- |
-| `VITE_API_MODE`         | `mock` \| `http` | backend adapter (default `mock`)   |
 | `VITE_VAPID_PUBLIC_KEY` | string           | public Web Push key (safe to ship) |

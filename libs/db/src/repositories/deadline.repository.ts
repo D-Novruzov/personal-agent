@@ -59,6 +59,11 @@ export class PrismaDeadlineRepository implements DeadlineRepository {
     return rows.map((r) => toDomain(r as DeadlineRow));
   }
 
+  async listAll(): Promise<Deadline[]> {
+    const rows = await this.prisma.deadline.findMany({ orderBy: { dueAt: 'asc' } });
+    return rows.map((r) => toDomain(r as DeadlineRow));
+  }
+
   async updateStatus(id: string, status: DeadlineStatus): Promise<Deadline> {
     const row = await this.prisma.deadline.update({ where: { id }, data: { status } });
     return toDomain(row as DeadlineRow);

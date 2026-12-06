@@ -2,12 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useChat } from '../hooks/useChat';
 import { useSpeaker } from '../hooks/useSpeaker';
 import { useSpeechInput } from '../hooks/useSpeechInput';
-import { useSettings } from '../hooks/queries';
 import { ToolChip } from '../components/ToolChip';
 
 export function ChatScreen() {
-  const { data: settings } = useSettings();
-  const lang = settings?.voiceLanguage ?? 'en-US';
+  const lang = navigator.language || 'en-US';
   const speaker = useSpeaker(lang);
 
   const chat = useChat({

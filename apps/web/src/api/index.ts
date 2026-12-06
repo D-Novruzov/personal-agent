@@ -6,8 +6,9 @@ import { HttpApiClient } from './http-client';
 
 export type { ApiClient } from './client';
 
-/** Factory — the ONE place that decides mock vs http, from VITE_API_MODE. */
+/** Mock adapter is development-only; production always connects to the API. */
 export function createApiClient(mode: ApiMode = API_MODE): ApiClient {
+  if (import.meta.env.PROD) return new HttpApiClient();
   return mode === 'http' ? new HttpApiClient() : new MockApiClient();
 }
 

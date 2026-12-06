@@ -1,13 +1,12 @@
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { useLatestBrief, useRunBrief, useSettings } from '../hooks/queries';
+import { useLatestBrief, useRunBrief } from '../hooks/queries';
 import { useSpeaker } from '../hooks/useSpeaker';
 
 export function BriefScreen() {
   const { data: brief, isLoading } = useLatestBrief();
   const runBrief = useRunBrief();
-  const { data: settings } = useSettings();
-  const speaker = useSpeaker(settings?.voiceLanguage ?? 'en-US');
+  const speaker = useSpeaker(navigator.language || 'en-US');
 
   return (
     <div className="p-4">

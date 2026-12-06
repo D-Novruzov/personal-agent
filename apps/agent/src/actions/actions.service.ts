@@ -2,9 +2,11 @@ import { ConflictException, Inject, Injectable, NotFoundException } from '@nestj
 import { ACTION_REPOSITORY, JOB_QUEUE } from '@agent/core';
 import type { Action as DomainAction, ActionRepository, ActionStatus, JobQueue } from '@agent/core';
 import {
+  createActionRequestSchema,
   emailActionPayloadSchema,
   executeApprovedActionPayloadSchema,
   type Action,
+  type CreateActionRequest,
 } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
 
@@ -30,6 +32,17 @@ export class ActionsService {
 
   async list(status: ActionStatus): Promise<Action[]> {
     return (await this.actions.listByStatus(status)).map(toDto);
+  }
+
+  async createDraft(input: CreateActionRequest): Promise<Action> {
+    const parsed = createActionRequestSchema.parse(input);
+    return toDto(
+      await this.actions.create({
+        type: 'SEND_EMAIL',
+        account: parsed.account,
+        payload: emailActionPayloadSchema.parse(parsed.payload),
+      }),
+    );
   }
 
   /** PENDING -> APPROVED (atomic), then enqueue exactly one execute-approved-action job. */

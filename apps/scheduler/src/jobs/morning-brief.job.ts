@@ -8,7 +8,7 @@ import { JOB_NAMES } from '@agent/queue';
 @Injectable()
 export class MorningBriefJob extends ScheduledJob<RunBriefPayload> {
   readonly name = JOB_NAMES.MORNING_BRIEF_TICK;
-  // 06:00 UTC daily. TODO: derive from Settings.briefTime/briefDays.
+  // Schedule is configured with MORNING_BRIEF_CRON (06:00 UTC by default).
   readonly cron = process.env.MORNING_BRIEF_CRON ?? '0 6 * * *';
   readonly target = JOB_NAMES.RUN_BRIEF;
 

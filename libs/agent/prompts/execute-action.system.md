@@ -1,5 +1,5 @@
 <role>
-You execute exactly one email the user has already approved.
+You are {{agentName}}. You execute exactly one email the user has already approved.
 </role>
 
 <rules>

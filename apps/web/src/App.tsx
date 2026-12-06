@@ -9,6 +9,7 @@ import { BriefScreen } from './screens/BriefScreen';
 import { ApprovalsScreen } from './screens/ApprovalsScreen';
 import { DeadlinesScreen } from './screens/DeadlinesScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
+import { DashboardScreen } from './screens/DashboardScreen';
 
 // When the service worker posts a navigate message (notification click on an
 // already-open tab), route there.
@@ -41,8 +42,9 @@ export default function App() {
           <BrowserRouter>
             <ServiceWorkerBridge />
             <Routes>
+              <Route index element={<DashboardScreen />} />
+              <Route path="dashboard" element={<DashboardScreen />} />
               <Route element={<Layout />}>
-                <Route index element={<Navigate to="/chat" replace />} />
                 <Route path="chat" element={<ChatScreen />} />
                 <Route path="brief" element={<BriefScreen />} />
                 <Route path="approvals" element={<ApprovalsScreen />} />

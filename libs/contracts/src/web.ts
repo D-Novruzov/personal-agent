@@ -66,7 +66,7 @@ export const chatEventSchemas = {
   error: chatErrorEventSchema,
 } as const;
 
-// ---- GET /api/actions , PATCH/approve/reject -------------------------------
+// ---- GET /api/actions , POST/PATCH/approve/reject --------------------------
 
 export const actionStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SENT', 'FAILED']);
 export type ActionStatus = z.infer<typeof actionStatusSchema>;
@@ -99,6 +99,13 @@ export type Action = z.infer<typeof actionSchema>;
 
 export const actionListSchema = z.array(actionSchema);
 
+/** POST /api/actions body — create a PENDING email draft; this never sends. */
+export const createActionRequestSchema = z.object({
+  account: accountSchema,
+  payload: emailActionPayloadSchema,
+});
+export type CreateActionRequest = z.infer<typeof createActionRequestSchema>;
+
 /** PATCH /api/actions/:id body — edit payload (only allowed while PENDING). */
 export const updateActionRequestSchema = z.object({
   payload: emailActionPayloadSchema,
@@ -108,23 +115,17 @@ export type UpdateActionRequest = z.infer<typeof updateActionRequestSchema>;
 // ---- GET/PUT /api/settings -------------------------------------------------
 
 export const settingsSchema = z.object({
-  /** 24h "HH:mm" when the daily brief is generated. */
-  briefTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:mm'),
-  /** Days of week the brief runs: 0=Sun … 6=Sat. */
-  briefDays: z.array(z.number().int().min(0).max(6)),
   /** Default % drop that triggers a watchlist alert. */
   alertDropPctDefault: z.number().min(0).max(100),
   /** Hours before a deadline to start warning. */
   deadlineWarningHours: z.number().int().min(0),
-  /** BCP-47 tag used by speech synthesis/recognition, e.g. "en-US". */
-  voiceLanguage: z.string(),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
 // ---- GET/POST/DELETE /api/watchlist ----------------------------------------
 
 export const watchlistItemSchema = z.object({
-  ticker: z.string().min(1),
+  ticker: z.string().trim().min(1),
   /** Per-ticker override of alertDropPctDefault. */
   dropAlertPct: z.number().min(0).max(100).optional(),
 });
@@ -141,7 +142,7 @@ export const deadlineSchema = z.object({
   id: z.string(),
   title: z.string(),
   dueAt: z.string().datetime(),
-  account: accountSchema,
+  account: accountSchema.nullable(),
   status: deadlineStatusSchema,
 });
 export type Deadline = z.infer<typeof deadlineSchema>;

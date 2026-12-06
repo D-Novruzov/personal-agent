@@ -36,6 +36,15 @@ export function usePendingActions() {
   return useQuery({ queryKey: qk.actions('PENDING'), queryFn: () => api.listActions('PENDING') });
 }
 
+export function useCreateAction() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: api.createAction.bind(api),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.actions('PENDING') }),
+  });
+}
+
 export function useUpdateAction() {
   const api = useApiClient();
   const qc = useQueryClient();

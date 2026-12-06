@@ -1,6 +1,8 @@
 /// <reference lib="webworker" />
 import { precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
+// The SW build has no path aliases; import the dependency-free identity file directly.
+import { AGENT_NAME } from '../../../libs/contracts/src/identity';
 
 // Hand-written service worker (vite-plugin-pwa injectManifest strategy).
 //
@@ -47,7 +49,7 @@ self.addEventListener('push', (event) => {
     payload = { body: event.data?.text() };
   }
 
-  const title = payload.title ?? 'Personal Agent';
+  const title = payload.title ?? AGENT_NAME;
   event.waitUntil(
     self.registration.showNotification(title, {
       body: payload.body ?? '',

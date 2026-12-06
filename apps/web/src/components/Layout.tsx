@@ -1,4 +1,5 @@
 import { NavLink, Outlet } from 'react-router-dom';
+import { AGENT_NAME } from '../api/types';
 import { useTheme } from './ThemeProvider';
 
 interface NavItem {
@@ -8,6 +9,7 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
+  { to: '/dashboard', label: 'Dashboard', icon: '▦' },
   { to: '/chat', label: 'Chat', icon: '💬' },
   { to: '/brief', label: 'Brief', icon: '📰' },
   { to: '/approvals', label: 'Approvals', icon: '✅' },
@@ -38,7 +40,7 @@ export function Layout() {
       {/* Desktop sidebar */}
       <aside className="hidden w-52 shrink-0 flex-col border-r border-slate-200 p-4 md:flex dark:border-slate-800">
         <div className="mb-6 flex items-center justify-between">
-          <span className="text-lg font-semibold">Agent</span>
+          <span className="text-lg font-semibold">{AGENT_NAME}</span>
           <ThemeToggle />
         </div>
         <nav className="flex flex-col gap-1">
@@ -65,7 +67,7 @@ export function Layout() {
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Mobile top bar */}
         <header className="flex items-center justify-between border-b border-slate-200 p-3 md:hidden dark:border-slate-800">
-          <span className="text-lg font-semibold">Agent</span>
+          <span className="text-lg font-semibold">{AGENT_NAME}</span>
           <ThemeToggle />
         </header>
 

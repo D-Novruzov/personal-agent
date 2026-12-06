@@ -6,6 +6,11 @@
   color-scheme: light dark;
 }
 
+.font-mono {
+  font-family: 'JetBrains Mono', monospace;
+  font-variant-numeric: tabular-nums;
+}
+
 html,
 body,
 #root {

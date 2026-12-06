@@ -61,4 +61,18 @@ describe('MockApiClient returns schema-valid data', () => {
     const pending = await api.listActions('PENDING');
     expect(pending.find((a) => a.id === 'act_personal_1')).toBeUndefined();
   });
+
+  it('creates a PENDING draft without sending it', async () => {
+    const created = await api.createAction({
+      account: 'UNIVERSITY',
+      payload: {
+        to: ['professor@uni.example.edu'],
+        subject: 'Re: Project',
+        body: 'Thanks for the feedback.',
+      },
+    });
+    expect(created.status).toBe('PENDING');
+    expect(created.account).toBe('UNIVERSITY');
+    expect((await api.listActions('PENDING')).some((action) => action.id === created.id)).toBe(true);
+  });
 });
