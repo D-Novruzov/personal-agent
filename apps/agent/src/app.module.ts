@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { Module } from '@nestjs/common';
+import { Module, RequestMethod } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { LoggerModule } from 'nestjs-pino';
@@ -21,6 +21,8 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
   imports: [
     ConfigModule.forRoot({ isGlobal: true, envFilePath: ['.env.agent', '.env'], validate }),
     LoggerModule.forRoot({
+      // Named wildcard (path-to-regexp v8); the default '*' triggers a legacy-route warning.
+      forRoutes: [{ path: '{*splat}', method: RequestMethod.ALL }],
       pinoHttp: {
         level: process.env.LOG_LEVEL ?? 'info',
         // Never log credentials that might ride on a request.
