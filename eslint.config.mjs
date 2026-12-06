@@ -112,9 +112,25 @@ export default [
   },
 
   // agent: HTTP API + all agent runs. May use every adapter, but no other app.
+  // The SDK comes only through @agent/agent (loadSdk + AgentOptions), so every
+  // query() gets its options — permissions, hooks, env — from one place.
   {
     files: ['apps/agent/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [otherApps('@agent/agent-app')] }] },
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            otherApps('@agent/agent-app'),
+            {
+              group: ['@anthropic-ai/claude-agent-sdk'],
+              message:
+                'Use loadSdk() and AgentOptions.build(mode) from @agent/agent: options (permissions, sendGuard, env) are built only there.',
+            },
+          ],
+        },
+      ],
+    },
   },
 
   // scheduler: cron + enqueue only.

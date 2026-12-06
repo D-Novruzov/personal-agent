@@ -1,7 +1,8 @@
 import { BadRequestException, Body, Controller, Logger, Post, Req, Res } from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { AgentRunError, AgentRunner, type AgentEvent } from '@agent/agent';
+import { AgentOptions, checkInit, loadSdk } from '@agent/agent';
 import { chatRequestSchema } from '@agent/contracts';
+import { SseEventMapper, type ChatEvent } from './sse-events';
 
 const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Markdown]';
 
@@ -14,7 +15,7 @@ const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Ma
 export class ChatController {
   private readonly logger = new Logger(ChatController.name);
 
-  constructor(private readonly runner: AgentRunner) {}
+  constructor(private readonly agentOptions: AgentOptions) {}
 
   @Post()
   async chat(
@@ -34,26 +35,28 @@ export class ChatController {
       connection: 'keep-alive',
       'x-accel-buffering': 'no',
     });
-    const send = (e: AgentEvent) => {
+    const send = (e: ChatEvent) => {
       const { type, ...data } = e;
       res.write(`event: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
     };
 
-    const abort = new AbortController();
-    req.raw.on('close', () => abort.abort());
+    const abortController = new AbortController();
+    req.raw.on('close', () => abortController.abort());
+    const sse = new SseEventMapper();
 
     try {
-      await this.runner.run({
-        mode: 'chat',
-        prompt: voiceMode ? `${VOICE_NOTE}\n\n${message}` : message,
-        resume: sessionId,
-        onEvent: send,
-        signal: abort.signal,
-      });
+      const { query } = await loadSdk();
+      const options = await this.agentOptions.build('chat', { resume: sessionId });
+      const prompt = voiceMode ? `${VOICE_NOTE}\n\n${message}` : message;
+
+      for await (const msg of query({ prompt, options: { ...options, abortController } })) {
+        checkInit(msg, options);
+        for (const event of sse.map(msg)) send(event);
+      }
     } catch (err) {
-      // The runner already streamed an `error` event; only log the typed code here.
-      if (!(err instanceof AgentRunError)) send({ type: 'error', message: 'internal error' });
-      this.logger.warn(`chat run failed: ${err instanceof AgentRunError ? err.code : String(err)}`);
+      // query() throws after an error result; the mapper already sent `error` for it.
+      if (!sse.ended) send({ type: 'error', message: 'internal error' });
+      this.logger.warn(`chat run failed: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       res.end();
     }

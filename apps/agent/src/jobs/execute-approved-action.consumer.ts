@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { AgentRunError, AgentRunner, PromptLoader } from '@agent/agent';
+import { AgentOptions, checkInit, loadSdk, PromptLoader } from '@agent/agent';
 import { ACTION_REPOSITORY } from '@agent/core';
 import type { ActionRepository, JobHandler } from '@agent/core';
 import {
@@ -10,7 +10,7 @@ import {
 import { JOB_NAMES } from '@agent/queue';
 
 /**
- * execute-approved-action -> AgentRunner (execute-action: send_email only).
+ * execute-approved-action -> query() (execute-action: send_email only).
  * The sendGuard hook allows the call only if it matches the APPROVED row
  * exactly; the status hooks mark the row SENT/FAILED.
  */
@@ -21,7 +21,7 @@ export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApproved
   private readonly prompts = new PromptLoader();
 
   constructor(
-    private readonly runner: AgentRunner,
+    private readonly agentOptions: AgentOptions,
     @Inject(ACTION_REPOSITORY) private readonly actions: ActionRepository,
   ) {}
 
@@ -36,16 +36,21 @@ export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApproved
     const args = { account: action.account, ...sendEmailPayloadSchema.parse(action.payload) };
     let failure: string | undefined;
     try {
-      await this.runner.run({
-        mode: 'execute-action',
+      const { query } = await loadSdk();
+      const options = await this.agentOptions.build('execute-action', { actionId });
+      const prompt = this.prompts.render('execute-action.task.md', {
         actionId,
-        prompt: this.prompts.render('execute-action.task.md', {
-          actionId,
-          args: JSON.stringify(args, null, 2),
-        }),
+        args: JSON.stringify(args, null, 2),
       });
+      for await (const message of query({ prompt, options })) {
+        checkInit(message, options);
+        if (message.type === 'result' && (message.subtype !== 'success' || message.is_error)) {
+          failure = `run failed: ${message.subtype}`;
+        }
+      }
     } catch (err) {
-      failure = err instanceof AgentRunError ? `${err.code}: ${err.message}` : String(err);
+      // query() also throws after an error result; keep the more specific reason.
+      failure ??= err instanceof Error ? err.message : String(err);
     }
 
     // The hooks set SENT/FAILED. If no valid send happened, fail closed.

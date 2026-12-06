@@ -1,12 +1,13 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
-  AgentRunner,
+  AgentOptions,
   briefOutputJsonSchema,
   briefOutputSchema,
+  checkInit,
+  loadSdk,
   numberSetting,
   PromptLoader,
   SETTING_KEYS,
-  type BriefOutput,
 } from '@agent/agent';
 import {
   BRIEF_REPOSITORY,
@@ -29,7 +30,7 @@ import { JOB_NAMES } from '@agent/queue';
 import { renderDeadlines, renderTopics, renderWatchlist, skillsOf } from './context-blocks';
 
 /**
- * run-brief -> AgentRunner (scheduled, morning-brief skill) over all enabled
+ * run-brief -> query() (scheduled, morning-brief skill) over all enabled
  * topics. Topics are data (Strategy + Registry): a new row adds a section with
  * no code change. The agent decides which tools to call; the consumer only
  * assembles context, starts the run and stores the structured result.
@@ -41,7 +42,7 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
   private readonly prompts = new PromptLoader();
 
   constructor(
-    private readonly runner: AgentRunner,
+    private readonly agentOptions: AgentOptions,
     @Inject(TOPIC_REPOSITORY) private readonly topics: TopicRepository,
     @Inject(WATCHLIST_REPOSITORY) private readonly watchlist: WatchlistRepository,
     @Inject(DEADLINE_REPOSITORY) private readonly deadlines: DeadlineRepository,
@@ -62,21 +63,30 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
       numberSetting(this.settings, SETTING_KEYS.alertDropPctDefault, DEFAULT_DROP_ALERT_PCT),
     ]);
 
-    const result = await this.runner.run<BriefOutput>({
-      mode: 'scheduled',
+    const { query } = await loadSdk();
+    const options = await this.agentOptions.build('scheduled', {
       skills: ['morning-brief', ...new Set(topics.flatMap(skillsOf))],
       allowedTools: [...new Set(topics.flatMap((t) => t.allowedTools))],
-      prompt: this.prompts.render('run-brief.task.md', {
-        date: payload.requestedAt.slice(0, 10),
-        topics: renderTopics(topics),
-        watchlist: renderWatchlist(items, defaultPct),
-        deadlines: renderDeadlines(open),
-      }),
-      output: { schema: briefOutputJsonSchema, parse: (v) => briefOutputSchema.parse(v) },
+      outputSchema: briefOutputJsonSchema,
+    });
+    const prompt = this.prompts.render('run-brief.task.md', {
+      date: payload.requestedAt.slice(0, 10),
+      topics: renderTopics(topics),
+      watchlist: renderWatchlist(items, defaultPct),
+      deadlines: renderDeadlines(open),
     });
 
-    const brief = result.structured!;
-    await this.briefs.save(brief.markdown);
-    this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
+    for await (const message of query({ prompt, options })) {
+      checkInit(message, options);
+      if (message.type !== 'result') continue;
+      // Throwing here (before query() itself throws) lets pg-boss record the failure.
+      if (message.subtype !== 'success' || message.is_error) {
+        throw new Error(`brief run failed: ${message.subtype}`);
+      }
+      // structured_output was validated against the JSON Schema by the SDK; zod re-checks and types it.
+      const brief = briefOutputSchema.parse(message.structured_output);
+      await this.briefs.save(brief.markdown);
+      this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
+    }
   }
 }

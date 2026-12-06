@@ -1,0 +1,281 @@
+import { describe, expect, it } from 'vitest';
+import { AgentOptions, checkInit, factsBlock, type AgentOptionsConfig } from './agent-options';
+import { briefOutputJsonSchema } from './brief-output';
+import { PromptLoader } from './prompts';
+import type { AgentSdk, SdkMessage, SdkOptions } from './sdk';
+import { FakeActions } from './test-fakes';
+import { createToolRegistry, type ToolDeps } from './tools';
+
+/** Stand-in SDK: only what building options touches (tool + createSdkMcpServer). */
+const sdk = {
+  tool: (
+    name: string,
+    _d: string,
+    _s: unknown,
+    _h: unknown,
+    extras?: { annotations?: object },
+  ) => ({
+    name,
+    annotations: extras?.annotations,
+  }),
+  createSdkMcpServer: (o: {
+    name: string;
+    version: string;
+    tools: Array<{ name: string; annotations?: object }>;
+  }) => ({
+    type: 'sdk',
+    name: o.name,
+    version: o.version,
+    tools: o.tools.map((t) => t.name),
+  }),
+} as unknown as AgentSdk;
+
+const ENV = {
+  CLAUDE_CODE_OAUTH_TOKEN: 't',
+  PATH: '/bin',
+  HOME: '/home/node',
+  ANTHROPIC_API_KEY: 'k',
+};
+const SDK_ENV = {
+  CLAUDE_CODE_OAUTH_TOKEN: 't',
+  PATH: '/bin',
+  HOME: '/home/node',
+  CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: '1',
+  CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3',
+};
+const prompts = new PromptLoader();
+
+function agentOptions(config: Partial<AgentOptionsConfig> = {}) {
+  return new AgentOptions(
+    createToolRegistry({} as ToolDeps),
+    new FakeActions(),
+    { env: ENV, agentHome: '/app/agent-home', ...config },
+    prompts,
+    async () => sdk,
+  );
+}
+
+/** Serialisable projection of the options (functions and live instances removed). */
+function snapshot(o: SdkOptions) {
+  const mcp = o.mcpServers!.agent as unknown as { name: string; version: string; tools: string[] };
+  return {
+    cwd: o.cwd,
+    settingSources: o.settingSources,
+    permissionMode: o.permissionMode,
+    tools: o.tools,
+    allowedTools: o.allowedTools,
+    disallowedTools: o.disallowedTools,
+    skills: o.skills,
+    maxTurns: o.maxTurns,
+    maxBudgetUsd: o.maxBudgetUsd,
+    persistSession: o.persistSession,
+    includePartialMessages: o.includePartialMessages,
+    resume: o.resume,
+    model: o.model,
+    env: o.env,
+    outputFormat: o.outputFormat,
+    mcp: { name: mcp.name, version: mcp.version, tools: mcp.tools },
+    agents: o.agents
+      ? Object.fromEntries(
+          Object.entries(o.agents).map(([k, a]) => [
+            k,
+            { tools: a.tools, model: a.model, maxTurns: a.maxTurns },
+          ]),
+        )
+      : undefined,
+    hooks: Object.fromEntries(
+      Object.entries(o.hooks!).map(([event, matchers]) => [
+        event,
+        matchers!.map((m) => ({
+          matcher: m.matcher,
+          onFailure: m.onFailure,
+          callbacks: m.hooks.length,
+        })),
+      ]),
+    ),
+  };
+}
+
+const READ = ['search_emails', 'get_email', 'get_quote', 'get_company_news', 'get_earnings'];
+const WRITE = [
+  'add_deadline',
+  'update_watchlist',
+  'remember',
+  'recall',
+  'save_brief',
+  'notify_user',
+];
+const full = (names: string[]) => names.map((n) => `mcp__agent__${n}`);
+const HOOKS = {
+  PreToolUse: [{ matcher: 'mcp__agent__send_email', onFailure: 'block', callbacks: 1 }],
+  PostToolUse: [
+    { matcher: '^mcp__agent__', onFailure: undefined, callbacks: 1 },
+    { matcher: 'mcp__agent__send_email', onFailure: undefined, callbacks: 1 },
+  ],
+  PostToolUseFailure: [{ matcher: 'mcp__agent__send_email', onFailure: undefined, callbacks: 1 }],
+};
+const RESEARCHER = {
+  researcher: {
+    tools: [...full(READ), 'WebSearch', 'WebFetch'],
+    model: 'inherit',
+    maxTurns: 12,
+  },
+};
+const SKILLS = [
+  'morning-brief',
+  'inbox-triage',
+  'deadline-extraction',
+  'email-reply',
+  'stock-research',
+];
+
+describe('AgentOptions.build — exact options per run profile', () => {
+  const r = agentOptions();
+
+  it('chat', async () => {
+    const o = await r.build('chat', { resume: 's1' });
+    expect(o.systemPrompt).toBe(prompts.system('chat'));
+    expect(snapshot(o)).toEqual({
+      cwd: '/app/agent-home',
+      settingSources: ['project'],
+      permissionMode: 'dontAsk',
+      tools: ['Skill', 'Agent', 'WebSearch', 'WebFetch'],
+      allowedTools: [
+        ...full([...READ, ...WRITE, 'send_email']),
+        'Skill',
+        'Agent',
+        'WebSearch',
+        'WebFetch',
+      ],
+      disallowedTools: ['Agent(fork)'],
+      skills: SKILLS,
+      maxTurns: 20,
+      maxBudgetUsd: 1,
+      persistSession: true,
+      includePartialMessages: true,
+      resume: 's1',
+      model: undefined,
+      env: SDK_ENV,
+      outputFormat: undefined,
+      mcp: { name: 'agent', version: '1.0.0', tools: [...READ, ...WRITE, 'send_email'] },
+      agents: RESEARCHER,
+      hooks: HOOKS,
+    });
+  });
+
+  it('scheduled', async () => {
+    const o = await r.build('scheduled', {
+      skills: ['morning-brief', 'stock-research'],
+    });
+    expect(o.systemPrompt).toBe(prompts.system('scheduled'));
+    expect(snapshot(o)).toEqual({
+      cwd: '/app/agent-home',
+      settingSources: ['project'],
+      permissionMode: 'dontAsk',
+      tools: ['Skill', 'Agent', 'WebSearch', 'WebFetch'],
+      allowedTools: [...full([...READ, ...WRITE]), 'Skill', 'Agent', 'WebSearch', 'WebFetch'],
+      disallowedTools: ['Agent(fork)', 'mcp__agent__send_email'],
+      skills: ['morning-brief', 'stock-research'],
+      maxTurns: 40,
+      maxBudgetUsd: 2,
+      persistSession: false,
+      includePartialMessages: false,
+      resume: undefined,
+      model: undefined,
+      env: SDK_ENV,
+      outputFormat: undefined,
+      mcp: { name: 'agent', version: '1.0.0', tools: [...READ, ...WRITE] },
+      agents: RESEARCHER,
+      hooks: HOOKS,
+    });
+  });
+
+  it('execute-action', async () => {
+    const o = await r.build('execute-action', { actionId: 'a1' });
+    expect(o.systemPrompt).toBe(prompts.system('execute-action'));
+    expect(snapshot(o)).toEqual({
+      cwd: '/app/agent-home',
+      settingSources: ['project'],
+      permissionMode: 'dontAsk',
+      tools: [],
+      allowedTools: ['mcp__agent__send_email'],
+      disallowedTools: ['Agent(fork)'],
+      skills: [],
+      maxTurns: 3,
+      maxBudgetUsd: 0.25,
+      persistSession: false,
+      includePartialMessages: false,
+      resume: undefined,
+      model: undefined,
+      env: SDK_ENV,
+      outputFormat: undefined,
+      mcp: { name: 'agent', version: '1.0.0', tools: ['send_email'] },
+      agents: undefined,
+      hooks: HOOKS,
+    });
+  });
+
+  it('scheduled without skills drops the Skill tool; a narrowing list never widens', async () => {
+    const o = await r.build('scheduled', {
+      allowedTools: ['mcp__agent__get_quote', 'mcp__agent__send_email'],
+    });
+    expect(o.tools).toEqual(['Agent', 'WebSearch', 'WebFetch']);
+    expect(o.allowedTools).toEqual(['mcp__agent__get_quote', 'Agent', 'WebSearch', 'WebFetch']);
+  });
+
+  it('structured output adds outputFormat and allows the StructuredOutput tool', async () => {
+    const o = await r.build('scheduled', {
+      outputSchema: briefOutputJsonSchema,
+    });
+    expect(o.outputFormat).toEqual({ type: 'json_schema', schema: briefOutputJsonSchema });
+    expect(o.allowedTools).toContain('StructuredOutput');
+    expect(briefOutputJsonSchema.$schema).toBe('http://json-schema.org/draft-07/schema#');
+  });
+
+  it('models are configurable per mode and for the researcher', async () => {
+    const o = await agentOptions({ models: { chat: 'sonnet', researcher: 'haiku' } }).build('chat');
+    expect(o.model).toBe('sonnet');
+    expect(o.agents!.researcher!.model).toBe('haiku');
+  });
+
+  it('rejects invalid combinations', async () => {
+    await expect(r.build('scheduled', { resume: 's' })).rejects.toThrow();
+    await expect(r.build('execute-action')).rejects.toThrow();
+    await expect(r.build('chat', { skills: ['morning-brief'] })).rejects.toThrow();
+  });
+
+  it('appends remembered facts to the system prompt (not for execute-action)', async () => {
+    const withFacts = agentOptions({
+      facts: async () => [{ key: 'brief.length', value: 'short' }],
+    });
+    const chat = await withFacts.build('chat');
+    expect(chat.systemPrompt).toBe(
+      `${prompts.system('chat')}\n\n<facts>\n- brief.length: short\n</facts>`,
+    );
+    const exec = await withFacts.build('execute-action', { actionId: 'a1' });
+    expect(exec.systemPrompt).toBe(prompts.system('execute-action'));
+  });
+});
+
+describe('checkInit', () => {
+  it('ignores everything except system/init and never throws', () => {
+    const init = {
+      type: 'system',
+      subtype: 'init',
+      skills: ['morning-brief'],
+      tools: [],
+      model: 'm',
+      mcp_servers: [{ name: 'agent', status: 'failed' }],
+    } as unknown as SdkMessage;
+    expect(() => checkInit(init, { skills: ['morning-brief', 'stock-research'] })).not.toThrow();
+    expect(() => checkInit({ type: 'user' } as SdkMessage, {})).not.toThrow();
+  });
+});
+
+describe('factsBlock', () => {
+  it('is empty without facts and capped in size', async () => {
+    expect(factsBlock([])).toBe('');
+    const many = Array.from({ length: 200 }, (_, i) => ({ key: `k${i}`, value: 'x'.repeat(40) }));
+    expect(factsBlock(many).length).toBeLessThan(1_700);
+  });
+});

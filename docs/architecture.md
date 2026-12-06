@@ -5,8 +5,8 @@ alert check, and (2) lets the user **chat** with it about those topics, search a
 and draft emails that are sent **only after explicit approval** in the app.
 
 It is agent-first: business workflows are not hard-coded. Code supplies tools, permissions, hooks,
-skills and prompts; the model decides which tools to call. Every run goes through one
-`AgentRunner` (`libs/agent/src/runner.ts`) on top of the Claude Agent SDK.
+skills and prompts; the model decides which tools to call. Every run calls the SDK's
+`query()` directly, with options built by one `AgentOptions` (`libs/agent/src/agent-options.ts`).
 
 Three containers: **agent**, **scheduler**, **postgres**. Containers never call each other — they
 communicate only through Postgres (pg-boss jobs and the `actions` table).
@@ -39,7 +39,7 @@ C4Container
   title Containers — only the agent exposes a port (127.0.0.1:3000)
   Person(user, "User", "PWA")
   Container_Boundary(host, "Docker host (Tailscale)") {
-    Container(agent, "agent", "NestJS + Fastify + Agent SDK", "HTTP API (chat SSE, brief, approvals), serves the PWA, consumes run-brief / run-alerts / execute-approved-action. Every run via AgentRunner.")
+    Container(agent, "agent", "NestJS + Fastify + Agent SDK", "HTTP API (chat SSE, brief, approvals), serves the PWA, consumes run-brief / run-alerts / execute-approved-action. Every run: query() + AgentOptions.")
     Container(scheduler, "scheduler", "NestJS standalone", "pg-boss cron ticks; each tick enqueues one job and records a JobRun. No Claude/Gmail/market credentials.")
     ContainerDb(pg, "postgres", "PostgreSQL 17", "App tables (Prisma) + pg-boss schema")
   }
@@ -63,7 +63,7 @@ C4Container
 C4Component
   title Components — libs/agent (used only by apps/agent)
   Container_Boundary(lib, "libs/agent") {
-    Component(runner, "AgentRunner", "runner.ts", "One wrapper around query(): mode, system prompt, allowedTools, skills, resume")
+    Component(runner, "AgentOptions", "agent-options.ts", "Builds query() options per mode: system prompt, tools/allowedTools, hooks, skills, env, resume")
     Component(profiles, "Run profiles", "run-profiles.ts", "chat / scheduled / execute-action -> autonomy levels + built-ins")
     Component(registry, "ToolRegistry", "tool-registry.ts + tools/*", "name, zod schema, description, autonomy (read / write-reversible / gated)")
     Component(mcp, "In-process MCP server", "mcp-server.ts", "createSdkMcpServer per run")
@@ -92,7 +92,7 @@ C4Component
 
 ### Run profiles (permissions)
 
-See [permissions docs](https://code.claude.com/docs/en/agent-sdk/permissions); exact options per mode are asserted in `libs/agent/src/runner.spec.ts`.
+See [permissions docs](https://code.claude.com/docs/en/agent-sdk/permissions); exact options per mode are asserted in `libs/agent/src/agent-options.spec.ts`.
 
 | Mode             | Tools                                                   | send_email behaviour                                  |
 | ---------------- | ------------------------------------------------------- | ----------------------------------------------------- |
@@ -101,7 +101,7 @@ See [permissions docs](https://code.claude.com/docs/en/agent-sdk/permissions); e
 | `execute-action` | `send_email` only, no built-ins, no skills/subagents    | sends only if sendGuard matches the APPROVED row      |
 
 `permissionMode: 'dontAsk'` plus explicit `tools`/`allowedTools` lists: anything not listed is
-denied. `settingSources: []` isolates runs from any filesystem settings.
+denied. `settingSources: ['project']` with `cwd` = the agent home loads only its skills, never `~/.claude`.
 
 ## 4. Sequences
 
@@ -112,20 +112,17 @@ sequenceDiagram
   autonumber
   participant U as PWA
   participant C as agent: ChatController
-  participant R as AgentRunner (chat)
-  participant S as Agent SDK
+  participant S as Agent SDK query()
   participant T as Tools (MCP)
   participant DB as postgres
   U->>C: POST /api/chat {message, sessionId?}
-  C->>R: run(mode=chat, resume=sessionId)
-  R->>S: query(prompt, options)
+  C->>S: query(prompt, AgentOptions.build('chat', {resume}))
   S->>T: search_emails / get_email ...
   T-->>S: trimmed text (outputPruner caps size)
   S->>T: send_email(...) [sendGuard: allow-draft]
   T->>DB: INSERT action (PENDING)
   T-->>S: "Draft saved... awaiting approval"
-  S-->>R: stream events
-  R-->>C: token / tool events
+  S-->>C: SDK messages (stream_event, user, result)
   C-->>U: SSE: token, tool, ..., done {sessionId}
   Note over U,C: Session lives in the SDK only; no chat history in our DB.
 ```
@@ -139,7 +136,7 @@ sequenceDiagram
   participant Sch as scheduler: MorningBriefJob
   participant Q as pg-boss (postgres)
   participant J as agent: RunBriefConsumer
-  participant R as AgentRunner (scheduled)
+  participant R as query() (scheduled options)
   participant DB as postgres
   Cron->>Sch: tick "morning-brief"
   Sch->>DB: JobRun RUNNING
@@ -147,9 +144,9 @@ sequenceDiagram
   Sch->>DB: JobRun SUCCEEDED
   Q->>J: run-brief
   J->>DB: enabled topics
-  J->>R: run(scheduled, skills=morning-brief + topic skills, allowedTools=topic tools, outputFormat=brief schema)
+  J->>R: query(prompt, build('scheduled', {skills, allowedTools, outputSchema}))
   R->>R: agent picks tools per topic (quotes, news, mail, deadlines)
-  R-->>J: result.structured_output {markdown, flagged}
+  R-->>J: result message: structured_output {markdown, flagged}
   J->>DB: upsert single Brief row
   Note over J: Adding a Topic row adds a section — no code change.
 ```
@@ -164,14 +161,14 @@ sequenceDiagram
   participant DB as postgres
   participant Q as pg-boss
   participant J as agent: ExecuteApprovedActionConsumer
-  participant R as AgentRunner (execute-action)
+  participant R as query() (execute-action options)
   participant G as sendGuard (PreToolUse)
   participant M as Gmail (send)
   U->>A: POST /api/actions/:id/approve
   A->>DB: UPDATE ... SET APPROVED WHERE status=PENDING (atomic)
   A->>Q: enqueue execute-approved-action {actionId} (exactly once)
   Q->>J: execute-approved-action
-  J->>R: run(execute-action, actionId)
+  J->>R: query(prompt, build('execute-action', {actionId}))
   R->>G: send_email(args)
   G->>DB: load action
   alt every field equals the APPROVED row

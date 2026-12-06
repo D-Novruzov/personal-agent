@@ -11,6 +11,8 @@ export type {
   PostToolUseHookInput,
   PreToolUseHookInput,
   SDKMessage,
+  SDKMessage as SdkMessage,
+  SDKResultMessage as SdkResultMessage,
   McpSdkServerConfigWithInstance,
 } from '@anthropic-ai/claude-agent-sdk' with { 'resolution-mode': 'import' };
 

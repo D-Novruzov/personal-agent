@@ -7,7 +7,7 @@ Personal agent built on the Claude Agent SDK. Read `docs/architecture.md` before
 - `apps/agent` (`@agent/agent-app`) — NestJS/Fastify HTTP API + **all** agent runs (chat SSE, brief, approvals, pg-boss consumers). The only container with a port (`127.0.0.1:3000`).
 - `apps/scheduler` (`@agent/scheduler-app`) — pg-boss cron ticks only; each tick enqueues a job (`ScheduledJob` template method) and records a `JobRun`.
 - `apps/web` — PWA; imports only `@agent/contracts`.
-- `libs/agent` — the agent core: `AgentRunner`, `ToolRegistry`, run profiles, hooks, prompts, skills, subagents.
+- `libs/agent` — the agent core: `AgentOptions` (query() options per mode), `ToolRegistry`, run profiles, hooks, prompts, skills, subagents.
 - `libs/core` — ports, domain types, Symbol DI tokens, pattern bases. Imports nothing.
 - `libs/contracts` — zod schemas: env, job payloads, HTTP/SSE contract.
 - `libs/db` (Prisma), `libs/queue` (pg-boss), `libs/gmail`, `libs/market` — adapters.
@@ -15,7 +15,7 @@ Personal agent built on the Claude Agent SDK. Read `docs/architecture.md` before
 ## SDK conventions
 
 Follow the official Agent SDK docs; `docs/sdk-conventions.md` maps each decision to its docs page.
-Keep it updated when you change how `AgentRunner` configures the SDK.
+Keep it updated when you change how `AgentOptions` configures the SDK.
 
 - **Prompts give guidance; code gives guarantees.** Rules that must always hold (sending email,
   approvals, which tools a mode may use) are enforced in hooks and permissions (`tools`,
@@ -28,8 +28,12 @@ Keep it updated when you change how `AgentRunner` configures the SDK.
 
 ## Architecture rules
 
-- Agent-first: never hard-code a business workflow in a controller or job consumer. Consumers only start `AgentRunner` with a mode/skill; behaviour lives in tools, skills and prompts.
-- Every run goes through `AgentRunner` (`libs/agent/src/runner.ts`). Do not call `query()` anywhere else.
+- Agent-first: never hard-code a business workflow in a controller or job consumer. Consumers only call `query()` with a mode/skill; behaviour lives in tools, skills and prompts.
+- Callers use `query()` as in the SDK docs, but options come **only** from `AgentOptions.build(mode, …)`
+  (`libs/agent/src/agent-options.ts`) — never hand-built: that is where permissions, the sendGuard hook
+  and the SDK env live. Get `query` via `loadSdk()`; importing `@anthropic-ai/claude-agent-sdk` in apps is a lint error.
+- Handle the `result` message yourself: `subtype !== 'success'` or `is_error` is a failure; `query()`
+  throws after an error result, so wrap the loop when you need cleanup.
 - New capability = a tool in `libs/agent/src/tools/*` with a zod schema, description, autonomy level (`read` / `write-reversible` / `gated`) and accurate annotations. Handlers return only the fields the agent needs (`data()` → `structuredContent`), never raw payloads.
 - Prompts live in `libs/agent/prompts/*.md`; skills in `apps/agent/agent-home/.claude/skills/<name>/SKILL.md` (the SDK `cwd`). Never inline prompts in code.
 - Topics are data (`Topic` table). Adding a topic must not need a code change.

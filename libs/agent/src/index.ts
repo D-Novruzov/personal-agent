@@ -1,13 +1,12 @@
-// libs/agent — the agent core: runner, tool registry, run profiles, hooks,
+// libs/agent — the agent core: query() options per mode, tool registry, run profiles, hooks,
 // prompts, subagents. Used by apps/agent only. Skills live in apps/agent/agent-home.
 export * from './modes';
 export * from './run-profiles';
 export * from './tool-names';
 export * from './tool-registry';
 export * from './tool-result';
-export * from './runner';
-export * from './errors';
-export * from './events';
+export * from './agent-options';
+export * from './sdk';
 export * from './hooks';
 export * from './tools';
 export * from './prompts';

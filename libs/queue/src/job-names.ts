@@ -1,7 +1,7 @@
 /**
  * Canonical pg-boss queue names.
  *
- *   scheduler (cron tick)        agent (consumer, runs AgentRunner)
+ *   scheduler (cron tick)        agent (consumer, calls query())
  *   morning-brief  --enqueue-->  run-brief
  *   daily-alerts   --enqueue-->  run-alerts
  *   POST /actions/:id/approve -> execute-approved-action

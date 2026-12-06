@@ -165,12 +165,10 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
         }
         const all = (await deps.settings.all()).filter((s) => s.key.startsWith(MEMORY_PREFIX));
         return data({
-          facts: all
-            .slice(0, 50)
-            .map((s) => ({
-              key: s.key.slice(MEMORY_PREFIX.length),
-              value: truncate(String(s.value), 200),
-            })),
+          facts: all.slice(0, 50).map((s) => ({
+            key: s.key.slice(MEMORY_PREFIX.length),
+            value: truncate(String(s.value), 200),
+          })),
         });
       }),
   };

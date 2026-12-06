@@ -21,7 +21,7 @@ It is agent-first: code provides tools, permissions, hooks, skills and prompts; 
                                   app tables + pg-boss queue
 ```
 
-- **agent** — the only container with a port and the only one with Claude, Gmail and market credentials. Every run (chat, scheduled, approved send) goes through `AgentRunner` in `libs/agent`.
+- **agent** — the only container with a port and the only one with Claude, Gmail and market credentials. Every run (chat, scheduled, approved send) calls the SDK's `query()` with options from `AgentOptions` in `libs/agent`.
 - **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`.
 - **postgres** — the only channel between containers (pg-boss jobs + `actions` table).
 
@@ -39,7 +39,7 @@ Details, C4 diagrams and sequences: [`docs/architecture.md`](docs/architecture.m
 apps/agent       HTTP API + all agent runs        (@agent/agent-app)
 apps/scheduler   cron -> enqueue                  (@agent/scheduler-app)
 apps/web         PWA (React), contract-only
-libs/agent       AgentRunner, ToolRegistry, run profiles, hooks, prompts/, skills/, subagents
+libs/agent       AgentOptions, ToolRegistry, run profiles, hooks, prompts/, skills/, subagents
 libs/core        ports, domain types, DI tokens, ScheduledJob, alert rules (imports nothing)
 libs/contracts   zod: env, job payloads, HTTP/SSE contract
 libs/db          Prisma schema, migrations (incl. topic seed), repositories

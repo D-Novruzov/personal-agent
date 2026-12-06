@@ -3,7 +3,7 @@
  *
  * For each case in cases/*.jsonl it:
  *   1. builds the fixtures (watchlist, quotes, emails, ...)          TODO: in-memory adapters
- *   2. runs AgentRunner in scheduled mode with the morning-brief skill TODO: wire runner
+ *   2. query() with AgentOptions.build('scheduled') + morning-brief  TODO: wire
  *   3. extracts which items the brief flagged                         (scored below)
  *   4. prints a per-case pass/fail breakdown
  *

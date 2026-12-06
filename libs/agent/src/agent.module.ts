@@ -12,7 +12,7 @@ import {
 } from '@agent/core';
 import type { ActionRepository, SettingsRepository } from '@agent/core';
 import { LogNotifier } from './notifier';
-import { AgentRunner, type AgentRunnerConfig, type Fact } from './runner';
+import { AgentOptions, type AgentOptionsConfig, type Fact } from './agent-options';
 import type { ToolRegistry } from './tool-registry';
 import { createToolRegistry, MEMORY_PREFIX, type ToolDeps } from './tools';
 
@@ -26,11 +26,11 @@ export async function loadFacts(settings: SettingsRepository): Promise<Fact[]> {
     .map((s) => ({ key: s.key.slice(MEMORY_PREFIX.length), value: String(s.value) }));
 }
 
-/** Runner config from the (zod-validated) environment. */
-export function runnerConfigFromEnv(
+/** Options config from the (zod-validated) environment. */
+export function agentConfigFromEnv(
   env: NodeJS.ProcessEnv,
   settings: SettingsRepository,
-): AgentRunnerConfig {
+): AgentOptionsConfig {
   // Empty strings (e.g. `AGENT_MODEL=` in an env file) count as unset.
   const get = (name: string) => env[name] || undefined;
   return {
@@ -83,15 +83,15 @@ export function runnerConfigFromEnv(
       },
     },
     {
-      provide: AgentRunner,
+      provide: AgentOptions,
       inject: [TOOL_REGISTRY, ACTION_REPOSITORY, SETTINGS_REPOSITORY],
       useFactory: (
         registry: ToolRegistry,
         actions: ActionRepository,
         settings: SettingsRepository,
-      ) => new AgentRunner(registry, actions, runnerConfigFromEnv(process.env, settings)),
+      ) => new AgentOptions(registry, actions, agentConfigFromEnv(process.env, settings)),
     },
   ],
-  exports: [AgentRunner, TOOL_REGISTRY],
+  exports: [AgentOptions, TOOL_REGISTRY],
 })
 export class AgentModule {}

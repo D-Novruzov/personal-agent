@@ -31,7 +31,7 @@ Docs: [custom-tools] · [permissions] · [hooks] · [skills] · [subagents] · [
 | 9   | Skills      | Local plugin + `settingSources: []`                                                   | Standard layout `.claude/skills/<name>/SKILL.md` under `cwd`, `settingSources: ['project']` | fixed                                  |
 | 10  | Skills      | Placeholder SKILL.md bodies                                                           | Goal, steps, output, example, expected tools                                                | fixed                                  |
 | 11  | Subagents   | Researcher model not configurable                                                     | `AgentDefinition.model` configurable                                                        | fixed                                  |
-| 12  | Results     | `subtype !== 'success'` collapsed into one error; `is_error` on success ignored       | Check `type === 'result'`, subtype, and `is_error`; `query()` throws after an error result  | fixed (typed `AgentRunError`)          |
+| 12  | Results     | `subtype !== 'success'` collapsed into one error; `is_error` on success ignored       | Check `type === 'result'`, subtype, and `is_error`; `query()` throws after an error result  | fixed (checked in each caller)         |
 | 13  | Output      | Brief returned as free text via `save_brief`                                          | `outputFormat: { type: 'json_schema' }` → `result.structured_output`                        | fixed for the morning brief            |
 | 14  | Prompts     | No criteria, no examples, no context blocks                                           | Role, goal, criteria, output format, examples; XML context blocks; facts block per run      | fixed                                  |
 
@@ -53,7 +53,7 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 
 | Convention                                                                                                                                                    | File                                   |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `permissionMode: 'dontAsk'` on every run (headless: anything not pre-approved is denied, never prompted). Never `bypassPermissions`                           | `runner.ts`                            |
+| `permissionMode: 'dontAsk'` on every run (headless: anything not pre-approved is denied, never prompted). Never `bypassPermissions`                           | `agent-options.ts`                     |
 | `tools: []` removes every built-in; modes add back only `Skill`, `Agent`, `WebSearch`, `WebFetch`                                                             | `run-profiles.ts` (`BUILTIN_TOOLS`)    |
 | `allowedTools` per profile with full names: chat = read + write-reversible + `send_email`; scheduled = read + write-reversible; execute-action = `send_email` | `run-profiles.ts`, `tool-registry.ts`  |
 | Scheduled: `send_email` also in `disallowedTools`                                                                                                             | `run-profiles.ts` (`DISALLOWED_TOOLS`) |
@@ -61,26 +61,26 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 
 ## Hooks — [hooks]
 
-| Convention                                                                                                                                                                                                                                                                                    | File                                  |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
-| `hooks: { PreToolUse: [{ matcher, hooks: [cb], onFailure: 'block' }] }`, callbacks typed `HookCallback` `(input, toolUseID, { signal })`                                                                                                                                                      | `runner.ts`, `libs/agent/src/hooks/*` |
-| sendGuard (matcher `mcp__agent__send_email`): execute-action → `allow` only on exact match with the APPROVED row, else `deny` + reason; scheduled → `deny`; chat → no opinion (the handler only drafts). `onFailure: 'block'`: a crashing guard blocks the call instead of letting it through | `hooks/send-guard.ts`                 |
-| outputPruner: `PostToolUse`, matcher `^mcp__agent__`, replaces output with `hookSpecificOutput.updatedToolOutput`                                                                                                                                                                             | `hooks/output-pruner.ts`              |
-| Status hook: `PostToolUse` + `PostToolUseFailure` on `send_email` → SENT / FAILED                                                                                                                                                                                                             | `hooks/action-status.ts`              |
-| Hooks run in parallel: each is self-contained, no ordering assumptions                                                                                                                                                                                                                        | all hooks                             |
-| Always return an object (returning nothing counts as a failure)                                                                                                                                                                                                                               | all hooks                             |
-| **Rules that must always hold are enforced in hooks and permissions, never only in prompts**                                                                                                                                                                                                  | `CLAUDE.md`                           |
+| Convention                                                                                                                                                                                                                                                                                    | File                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `hooks: { PreToolUse: [{ matcher, hooks: [cb], onFailure: 'block' }] }`, callbacks typed `HookCallback` `(input, toolUseID, { signal })`                                                                                                                                                      | `agent-options.ts`, `libs/agent/src/hooks/*` |
+| sendGuard (matcher `mcp__agent__send_email`): execute-action → `allow` only on exact match with the APPROVED row, else `deny` + reason; scheduled → `deny`; chat → no opinion (the handler only drafts). `onFailure: 'block'`: a crashing guard blocks the call instead of letting it through | `hooks/send-guard.ts`                        |
+| outputPruner: `PostToolUse`, matcher `^mcp__agent__`, replaces output with `hookSpecificOutput.updatedToolOutput`                                                                                                                                                                             | `hooks/output-pruner.ts`                     |
+| Status hook: `PostToolUse` + `PostToolUseFailure` on `send_email` → SENT / FAILED                                                                                                                                                                                                             | `hooks/action-status.ts`                     |
+| Hooks run in parallel: each is self-contained, no ordering assumptions                                                                                                                                                                                                                        | all hooks                                    |
+| Always return an object (returning nothing counts as a failure)                                                                                                                                                                                                                               | all hooks                                    |
+| **Rules that must always hold are enforced in hooks and permissions, never only in prompts**                                                                                                                                                                                                  | `CLAUDE.md`                                  |
 
 ## Skills — [skills]
 
 | Convention                                                                                            | File                                     |
 | ----------------------------------------------------------------------------------------------------- | ---------------------------------------- |
 | Standard layout: `.claude/skills/<name>/SKILL.md` inside the agent home                               | `apps/agent/agent-home/.claude/skills/*` |
-| `cwd` = agent home, `settingSources: ['project']` (never `'user'`: nothing from `~/.claude` leaks in) | `runner.ts`                              |
-| `skills` option per mode: chat = all five; scheduled = what the run needs; execute-action = `[]`      | `run-profiles.ts`, `runner.ts`           |
+| `cwd` = agent home, `settingSources: ['project']` (never `'user'`: nothing from `~/.claude` leaks in) | `agent-options.ts`                       |
+| `skills` option per mode: chat = all five; scheduled = what the run needs; execute-action = `[]`      | `run-profiles.ts`, `agent-options.ts`    |
 | `Skill` must be in an explicit `tools` list for skills to be invocable                                | `BUILTIN_TOOLS`                          |
 | Frontmatter `name` + a specific `description` (what triggers it)                                      | each `SKILL.md`                          |
-| Confirm skills loaded from the `system`/`init` message's `skills` array                               | `AgentRunner.checkInit()`                |
+| Confirm skills loaded from the `system`/`init` message's `skills` array                               | `checkInit()` (`agent-options.ts`)       |
 | Docker image ships the agent home (`AGENT_HOME=/app/agent-home`)                                      | `docker/agent.Dockerfile`                |
 
 ## Subagents — [subagents]
@@ -97,22 +97,29 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 
 | Convention                                                                                                                                                                                                                                                     | File                                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Chat: one `query()` per message, continue with `resume: sessionId`; nothing stored by us                                                                                                                                                                       | `apps/agent/src/chat/chat.controller.ts`, `runner.ts`                         |
-| `persistSession: false` for scheduled / execute-action                                                                                                                                                                                                         | `runner.ts`                                                                   |
+| Chat: one `query()` per message, continue with `resume: sessionId`; nothing stored by us                                                                                                                                                                       | `apps/agent/src/chat/chat.controller.ts`, `agent-options.ts`                  |
+| `persistSession: false` for scheduled / execute-action                                                                                                                                                                                                         | `agent-options.ts`                                                            |
 | `maxTurns`, `maxBudgetUsd` per mode; model per mode and for the researcher via env                                                                                                                                                                             | `run-profiles.ts`, `agent.module.ts`                                          |
-| Handle `type === 'result'` → `subtype` (`success` / `error_*`) and `is_error`; wrap the loop in try/catch (`query()` throws after an error result); map to `AgentRunError` codes                                                                               | `runner.ts`, `errors.ts`                                                      |
+| Handle `type === 'result'` → `subtype` (`success` / `error_*`) and `is_error`; wrap the loop in try/catch where cleanup is needed (`query()` throws after an error result)                                                                                     | `apps/agent/src/chat/chat.controller.ts`, `apps/agent/src/jobs/*.consumer.ts` |
 | Morning brief: `outputFormat: { type: 'json_schema', schema }` with `z.toJSONSchema(..., { target: 'draft-7' })`; read `result.structured_output`, validate again with zod. The SDK re-prompts on mismatch and ends with `error_max_structured_output_retries` | `libs/agent/src/brief-output.ts`, `apps/agent/src/jobs/run-brief.consumer.ts` |
-| Hide the SDK's own `StructuredOutput` tool call from the chat stream                                                                                                                                                                                           | `events.ts`                                                                   |
 
 ## Prompts (course practice)
 
-| Practice                                                                                         | File                                                           |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------- |
-| System prompts in `.md`: role, goal, explicit criteria, output format, 1–2 examples              | `libs/agent/prompts/*.system.md`                               |
-| XML tags for context blocks: `<topics>`, `<watchlist>`, `<deadlines>`, `<facts>`                 | `prompts/run-brief.task.md`, `run-alerts.task.md`, `runner.ts` |
-| A short persistent-facts block (from `remember`) is prepended to each new run instead of history | `runner.ts` (`factsBlock`)                                     |
+| Practice                                                                                             | File                                                                  |
+| ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| System prompts in `.md`: role, goal, explicit criteria, output format, 1–2 examples                  | `libs/agent/prompts/*.system.md`                                      |
+| XML tags for context blocks: `<topics>`, `<watchlist>`, `<deadlines>`, `<facts>`                     | `prompts/run-brief.task.md`, `run-alerts.task.md`, `agent-options.ts` |
+| A short persistent-facts block (from `remember`) is appended to the system prompt instead of history | `agent-options.ts` (`factsBlock`)                                     |
 
 ## Could not apply / deviations
+
+- **`query()` is called directly, options are not.** Callers (`chat.controller.ts`, the job
+  consumers) call `query({ prompt, options })` and iterate messages exactly as in the docs. The
+  `options` object always comes from `AgentOptions.build(mode)` so permissions, the sendGuard hook
+  and the SDK env are defined once; apps may not import the SDK package directly (ESLint).
+- **`loadSdk()` instead of `import { query } from '@anthropic-ai/claude-agent-sdk'`.** The SDK is
+  ESM-only and this repo compiles to CommonJS (`module: Node16`), so the runtime is loaded with a
+  cached dynamic `import()` (`libs/agent/src/sdk.ts`); types still come from the package.
 
 - **Auth.** The docs recommend API-key auth for apps that serve other users. This is a single-user
   tool on the owner's subscription, so it keeps `CLAUDE_CODE_OAUTH_TOKEN` by design.
