@@ -71,7 +71,8 @@ cp .env.scheduler.example .env.scheduler
 # 3. Postgres only (dev overlay publishes it on 127.0.0.1:5432)
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
 
-# 4. Prisma client + migrations (creates tables and seeds the Markets/University topics)
+# 4. Prisma client + migrations (creates tables and seeds the Markets/University topics).
+#    The db:* scripts read DATABASE_URL from .env.agent — no separate libs/db/.env.
 pnpm db:generate
 pnpm db:migrate
 
@@ -82,6 +83,8 @@ pnpm dev:scheduler
 # optional: the PWA against the real API
 VITE_API_MODE=http pnpm --filter @agent/web dev
 ```
+
+Env files in use: `.env.agent`, `.env.scheduler`, `.env.db` (containers) and optionally `apps/web/.env` (PWA dev server).
 
 Startup fails fast if a required variable is missing, and if `ANTHROPIC_API_KEY` is set (auth is the OAuth token only).
 
@@ -135,15 +138,15 @@ The Gmail **send** refresh tokens live in the agent container, next to the agent
 
 ## Scripts
 
-| Script                                  |                               |
-| --------------------------------------- | ----------------------------- |
-| `pnpm dev:agent` / `pnpm dev:scheduler` | run with watch (SWC)          |
-| `pnpm build`                            | `tsc -b` over all libs + apps |
-| `pnpm lint`                             | ESLint incl. boundaries       |
-| `pnpm test`                             | Vitest                        |
-| `pnpm evals`                            | eval runner (`evals/`)        |
-| `pnpm db:generate` / `pnpm db:migrate`  | Prisma                        |
-| `pnpm docker:up` / `pnpm docker:down`   | full stack                    |
+| Script                                                    |                                           |
+| --------------------------------------------------------- | ----------------------------------------- |
+| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                      |
+| `pnpm build`                                              | `tsc -b` over all libs + apps             |
+| `pnpm lint`                                               | ESLint incl. boundaries                   |
+| `pnpm test`                                               | Vitest                                    |
+| `pnpm evals`                                              | eval runner (`evals/`)                    |
+| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`) |
+| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                |
 
 ## Tech stack
 
