@@ -144,6 +144,33 @@ export default [
     },
   },
 
+  // evals: the real agent against fixture-backed fakes — never real data.
+  {
+    files: ['evals/**/*.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: [
+                '@agent/db',
+                '@agent/db/*',
+                '@agent/gmail',
+                '@agent/gmail/*',
+                '@agent/market',
+                '@agent/market/*',
+                '**/adapters/*',
+              ],
+              message:
+                'Evals use the fakes in evals/fakes.ts only: no database, Gmail or Finnhub adapters.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // web: browser app (tsx + DOM globals). Boundary: @agent/contracts only.
   {
     files: ['apps/web/**/*.{ts,tsx}'],

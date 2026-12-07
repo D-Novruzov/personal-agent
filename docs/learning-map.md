@@ -16,6 +16,20 @@ Rule-by-rule details and deliberate deviations: [sdk-conventions.md](sdk-convent
 | **Structured output**  | Morning brief returned as `structured_output` (zod → JSON Schema draft-07), validated again with zod                                                                                                                                                                          | `libs/agent/src/brief-output.ts`, `apps/agent/src/jobs/run-brief.consumer.ts`                                                                                     | [structured-outputs]             |
 | **Evals**              | Cases with invented fixtures run the real agent (prompts, skills, hooks, tools) against fixture-backed ports; deterministic checks on tool calls, structured output and recorded deadlines, plus simple text checks                                                           | `evals/cases/*.json`, `evals/run.ts`, `evals/fakes.ts`, `evals/README.md`                                                                                         | —                                |
 
+## Deterministic pre-fetch vs agent decisions
+
+Code decides whatever has one right answer and is needed on every run; the agent decides what
+needs judgement. This keeps scheduled runs short (goal: brief ≤ 12 turns, printed by `pnpm smoke`)
+and makes the important decisions testable without a model.
+
+| Decided in code (unit-tested)                                                                                                              | Decided by the agent (eval-tested)                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| Quotes for the whole watchlist (`prefetchMarket`, `<market>` block) — `libs/agent/src/market-context.ts`                                   | Which emails matter, what to say about them — skills `inbox-triage`, `deadline-extraction` |
+| Which tickers cross their drop threshold (`DropAlertRule`), and that a weekend/holiday quote is stale (`libs/core/src/market-calendar.ts`) | The likely cause of a drop (`get_company_news`), the wording of the notification           |
+| Which deadlines are due or overdue (`DeadlineWindowRule`, `OverdueDeadlineRule`), and what was already notified today (`AlertSent`)        | Conflicting dates/times: ask in chat; best guess + `note` + flag in scheduled runs         |
+| Whether an alert run is needed at all (`alertCandidates`) — `apps/agent/src/jobs/alert-candidates.ts`                                      | The brief's structure and what to flag                                                     |
+| Dry runs: write tools only describe themselves (`invokeTool`) — `libs/agent/src/tool-registry.ts`                                          | —                                                                                          |
+
 Supporting patterns:
 
 | Pattern                                 | Files                                                                                 |
@@ -23,6 +37,8 @@ Supporting patterns:
 | One options builder for every `query()` | `libs/agent/src/agent-options.ts`; callers in `apps/agent/src/{chat,jobs}`            |
 | Topics as data (Strategy + Registry)    | `libs/db/prisma/schema.prisma` (`Topic`), `apps/agent/src/jobs/run-brief.consumer.ts` |
 | Template Method for cron jobs           | `libs/core/src/scheduled-job.ts`, `apps/scheduler/src/jobs/*.job.ts`                  |
+| Template Method for job consumers       | `apps/agent/src/jobs/recorded-job.ts` (JobRun, permanent zod errors)                  |
+| Multi-provider job registry             | `SCHEDULED_JOBS` in `apps/scheduler/src/app.module.ts`                                |
 | Ports & adapters + Symbol DI tokens     | `libs/core/src/tokens.ts`, `apps/agent/src/adapters/adapters.module.ts`               |
 | Specification (alert rules)             | `libs/core/src/alert-rule.ts`                                                         |
 

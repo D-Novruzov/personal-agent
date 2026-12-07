@@ -19,7 +19,7 @@ const isTimeZone = (tz: string) => {
 };
 
 export const SCHEDULER_DEFAULTS = {
-  /** IANA zone the crons are evaluated in. */
+  /** IANA zone for crons, "today" (idempotency keys, catch-up) and alert de-duplication. */
   tz: 'Asia/Tbilisi',
   /** 07:30 every day. */
   morningBriefCron: '30 7 * * *',
@@ -27,16 +27,34 @@ export const SCHEDULER_DEFAULTS = {
   dailyAlertsCron: '0 21 * * *',
 } as const;
 
+const timeZone = (name: string) =>
+  z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z
+      .string()
+      .refine(isTimeZone, `${name} must be an IANA time zone, e.g. Asia/Tbilisi`)
+      .optional(),
+  );
+
+/**
+ * APP_TZ: the user's time zone, the same in the agent and the scheduler.
+ * SCHEDULER_TZ is its old name and still read when APP_TZ is unset.
+ */
+const tzFields = { APP_TZ: timeZone('APP_TZ'), SCHEDULER_TZ: timeZone('SCHEDULER_TZ') };
+const resolveTz = <T extends { APP_TZ?: string; SCHEDULER_TZ?: string }>({
+  SCHEDULER_TZ,
+  ...rest
+}: T) => ({ ...rest, APP_TZ: rest.APP_TZ ?? SCHEDULER_TZ ?? SCHEDULER_DEFAULTS.tz });
+
 /** scheduler: cron + enqueue only. No Claude, Gmail or market credentials. */
-export const schedulerEnvSchema = z.object({
-  DATABASE_URL: required('DATABASE_URL'),
-  SCHEDULER_TZ: withDefault(
-    z.string().refine(isTimeZone, 'SCHEDULER_TZ must be an IANA time zone, e.g. Asia/Tbilisi'),
-    SCHEDULER_DEFAULTS.tz,
-  ),
-  MORNING_BRIEF_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.morningBriefCron),
-  DAILY_ALERTS_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.dailyAlertsCron),
-});
+export const schedulerEnvSchema = z
+  .object({
+    DATABASE_URL: required('DATABASE_URL'),
+    ...tzFields,
+    MORNING_BRIEF_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.morningBriefCron),
+    DAILY_ALERTS_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.dailyAlertsCron),
+  })
+  .transform(resolveTz);
 
 /**
  * agent: HTTP API + every agent run. Holds the Claude OAuth token, Gmail
@@ -66,6 +84,8 @@ export const agentEnvSchema = z
     AGENT_MODEL_SCHEDULED: z.string().optional(),
     AGENT_MODEL_EXECUTE_ACTION: z.string().optional(),
     AGENT_MODEL_RESEARCHER: z.string().optional(),
+    // The user's time zone ("today" for alert de-duplication); same value as the scheduler's.
+    ...tzFields,
     // Web push is not wired yet; optional until it is.
     VAPID_PUBLIC_KEY: z.string().optional(),
     VAPID_PRIVATE_KEY: z.string().optional(),
@@ -77,7 +97,8 @@ export const agentEnvSchema = z
       .optional(),
   })
   // Keep unrelated process env (PATH, HOME, ...) out of the typed config.
-  .strip();
+  .strip()
+  .transform(resolveTz);
 
 export type SchedulerEnv = z.infer<typeof schedulerEnvSchema>;
 export type AgentEnv = z.infer<typeof agentEnvSchema>;

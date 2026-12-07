@@ -16,3 +16,4 @@ export * from './text';
 export * from './brief-output';
 export * from './agents/researcher';
 export * from './agent.module';
+export * from './market-context';

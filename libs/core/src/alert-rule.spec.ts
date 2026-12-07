@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DeadlineWindowRule, DropAlertRule } from './alert-rule';
+import { alertKey, DeadlineWindowRule, DropAlertRule, OverdueDeadlineRule } from './alert-rule';
 import type { Deadline } from './domain';
 
 const snap = (changePct: number) => ({
@@ -35,6 +35,7 @@ describe('DeadlineWindowRule', () => {
     account: null,
     sourceMsgId: null,
     status,
+    note: null,
   });
 
   it('fires only for OPEN deadlines inside the window', () => {
@@ -44,5 +45,22 @@ describe('DeadlineWindowRule', () => {
     expect(rule.isSatisfiedBy(dl(49))).toBe(false);
     expect(rule.isSatisfiedBy(dl(-1))).toBe(false);
     expect(rule.isSatisfiedBy(dl(10, 'DONE'))).toBe(false);
+  });
+
+  it('OverdueDeadlineRule: OPEN, past due, at most 7 days', () => {
+    const rule = new OverdueDeadlineRule(7, () => now);
+    expect(rule.isSatisfiedBy(dl(-1))).toBe(true);
+    expect(rule.isSatisfiedBy(dl(-7 * 24))).toBe(true);
+    expect(rule.isSatisfiedBy(dl(-7 * 24 - 1))).toBe(false);
+    expect(rule.isSatisfiedBy(dl(0))).toBe(false);
+    expect(rule.isSatisfiedBy(dl(5))).toBe(false);
+    expect(rule.isSatisfiedBy(dl(-1, 'DONE'))).toBe(false);
+  });
+});
+
+describe('alertKey', () => {
+  it('one key per kind and subject; tickers are case-insensitive', () => {
+    expect(alertKey('drop', ' nvda ')).toBe('drop:NVDA');
+    expect(alertKey('overdue', 'd-1')).toBe('overdue:d-1');
   });
 });

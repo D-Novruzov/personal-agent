@@ -20,9 +20,14 @@ export const briefSchema = z.object({
 });
 export type Brief = z.infer<typeof briefSchema>;
 
-/** POST /api/brief/run → enqueues a brief job, returns its id. */
+/**
+ * POST /api/brief/run → enqueues a brief job. A second tap within the same
+ * two-minute slot does not queue another run: status "already_running",
+ * jobId null.
+ */
 export const runBriefResponseSchema = z.object({
-  jobId: z.string(),
+  status: z.enum(['queued', 'already_running']),
+  jobId: z.string().nullable(),
 });
 export type RunBriefResponse = z.infer<typeof runBriefResponseSchema>;
 
@@ -144,6 +149,8 @@ export const deadlineSchema = z.object({
   dueAt: z.string().datetime(),
   account: accountSchema.nullable(),
   status: deadlineStatusSchema,
+  /** E.g. "time uncertain: 18:00 vs 20:00". */
+  note: z.string().nullable().optional(),
 });
 export type Deadline = z.infer<typeof deadlineSchema>;
 
@@ -173,6 +180,19 @@ export type PushScreen = z.infer<typeof pushScreenSchema>;
 
 export const okResponseSchema = z.object({ ok: z.boolean() });
 export type OkResponse = z.infer<typeof okResponseSchema>;
+
+// ---- GET /api/jobs/recent -------------------------------------------------
+
+/** One job run: a scheduler tick (morning-brief, daily-alerts) or an agent consumer (run-brief, …). */
+export const jobRunSchema = z.object({
+  name: z.string(),
+  status: z.enum(['RUNNING', 'SUCCEEDED', 'FAILED']),
+  startedAt: z.string().datetime(),
+  finishedAt: z.string().datetime().nullable(),
+  error: z.string().nullable(),
+});
+export type JobRunDto = z.infer<typeof jobRunSchema>;
+export const jobRunListSchema = z.array(jobRunSchema);
 
 // ---- GET /api/health -------------------------------------------------------
 // (healthResponseSchema is defined in ./dto and re-exported from the index.)

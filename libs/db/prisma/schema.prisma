@@ -70,6 +70,8 @@ model Deadline {
   account     AccountKind?
   sourceMsgId String?        @unique @map("source_msg_id")
   status      DeadlineStatus @default(OPEN)
+  // E.g. "time uncertain: 18:00 vs 20:00" when sources disagree.
+  note        String?
 
   @@map("deadlines")
 }
@@ -87,6 +89,7 @@ model Action {
   @@map("actions")
 }
 
+// One notification per (alert key, local date in APP_TZ), e.g. ("drop:NVDA", 2026-12-08).
 model AlertSent {
   alertKey String   @map("alert_key")
   sentOn   DateTime @db.Date @map("sent_on")
@@ -103,6 +106,7 @@ model JobRun {
   status     JobRunStatus @default(RUNNING)
   error      String?
 
+  @@index([jobName, startedAt])
   @@map("job_runs")
 }
 

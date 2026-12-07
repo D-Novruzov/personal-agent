@@ -121,7 +121,7 @@ export class MockApiClient implements ApiClient {
   async runBrief(): Promise<RunBriefResponse> {
     await sleep(400);
     this.brief = { content: SAMPLE_BRIEF, createdAt: nowIso() };
-    return { jobId: `job_${Math.random().toString(36).slice(2, 10)}` };
+    return { status: 'queued', jobId: `job_${Math.random().toString(36).slice(2, 10)}` };
   }
 
   async chat(req: ChatRequest, handlers: ChatHandlers, signal?: AbortSignal): Promise<void> {
@@ -194,10 +194,7 @@ export class MockApiClient implements ApiClient {
 
   async addWatchlistItem(item: WatchlistItem): Promise<WatchlistItem[]> {
     const ticker = item.ticker.toUpperCase();
-    this.watchlist = [
-      ...this.watchlist.filter((w) => w.ticker !== ticker),
-      { ...item, ticker },
-    ];
+    this.watchlist = [...this.watchlist.filter((w) => w.ticker !== ticker), { ...item, ticker }];
     return this.watchlist;
   }
 

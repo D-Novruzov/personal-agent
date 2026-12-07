@@ -9,9 +9,12 @@ export const runBriefPayloadSchema = z.object({
   requestedAt: z.string().datetime(),
 });
 
+const deadlineRef = z.object({ id: z.string(), title: z.string(), dueAt: z.string().datetime() });
+
 /**
- * run-alerts: thresholds + due deadlines computed by the scheduler from
- * Settings and the alert rules (DropAlertRule / DeadlineWindowRule).
+ * run-alerts: thresholds + deadlines computed by the scheduler from Settings
+ * and the alert rules (DeadlineWindowRule for due, OverdueDeadlineRule for
+ * overdue). Drop crossings are computed by the agent's consumer from quotes.
  */
 export const runAlertsPayloadSchema = z.object({
   requestedAt: z.string().datetime(),
@@ -20,9 +23,9 @@ export const runAlertsPayloadSchema = z.object({
     overrides: z.record(z.string(), z.number().min(0).max(100)),
   }),
   deadlineWarningHours: z.number().int().min(0),
-  dueDeadlines: z.array(
-    z.object({ id: z.string(), title: z.string(), dueAt: z.string().datetime() }),
-  ),
+  dueDeadlines: z.array(deadlineRef),
+  /** OPEN deadlines past due by up to 7 days. Default [] for jobs queued before this field. */
+  overdueDeadlines: z.array(deadlineRef).default([]),
 });
 
 /** execute-approved-action: enqueued only by POST /actions/:id/approve. */
@@ -34,5 +37,5 @@ export const executeApprovedActionPayloadSchema = z.object({
 export const tickPayloadSchema = z.object({}).passthrough();
 
 export type RunBriefPayload = z.infer<typeof runBriefPayloadSchema>;
-export type RunAlertsPayload = z.infer<typeof runAlertsPayloadSchema>;
+export type RunAlertsPayload = z.input<typeof runAlertsPayloadSchema>;
 export type ExecuteApprovedActionPayload = z.infer<typeof executeApprovedActionPayloadSchema>;

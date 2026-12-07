@@ -1,14 +1,15 @@
-Run the daily alert check ({{date}}) with the `stock-research` skill.
+Daily alert check ({{date}}), with the `stock-research` skill.
 
-<watchlist>
-Default drop threshold: {{defaultPct}}%. Per-ticker thresholds:
-{{watchlist}}
-</watchlist>
+These items need a notification today. They were decided in code (drop thresholds, deadline windows, overdue deadlines) and none of them has been notified today. Do not re-check prices or second-guess the list.
 
-<deadlines>
-Due within the next {{warningHours}} hours:
-{{deadlines}}
-</deadlines>
+<alerts>
+{{alerts}}
+</alerts>
 
-1. Check each watchlist ticker with `get_quote` (it reports whether the fall crosses the drop threshold). For each that crosses it, find a likely cause with `get_company_news`. Tickers reported as unavailable are skipped; list them in one line.
-2. If any ticker crosses its threshold or a deadline above is due within 24 hours, call `notify_user` once with a short summary: tickers with % move and cause; deadlines with due time. If nothing qualifies, do nothing.
+<market>
+{{market}}
+</market>
+
+1. For each `drop` item, call `get_company_news` (2 days) and take the most likely cause in a few words; "no clear cause" if the news does not explain it.
+2. Call `notify_user` exactly once. Title: the most urgent item (e.g. "NVDA -7.1%" or "Overdue: OM report"). Body: one short line per item — tickers with % move and cause; deadlines with their due time, saying "overdue" for overdue ones. Pass `about` exactly as: {{about}}
+3. Report what `notify_user` returned, in one line.

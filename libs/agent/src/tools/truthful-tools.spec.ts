@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { upstreamErrorForStatus } from '@agent/core';
 import type { Deadline, MailMessageSummary, NewDeadline, Quote, WatchlistItem } from '@agent/core';
 import { TOOL, type ToolName } from '../tool-names';
+import { invokeTool } from '../tool-registry';
 import type { ToolResult } from '../tool-result';
 import { createToolRegistry, type ToolDeps } from './index';
 import { EXCLUDE_SENT } from './read-tools';
@@ -19,6 +20,7 @@ function setup(overrides: Partial<ToolDeps> = {}) {
   const queries: string[] = [];
   const notified: string[] = [];
   const deadlines: Deadline[] = [];
+  const sent = new Set<string>();
   const deps = {
     mail: {
       search: async (_a: unknown, q: string): Promise<MailMessageSummary[]> => {
@@ -56,12 +58,19 @@ function setup(overrides: Partial<ToolDeps> = {}) {
       channel: 'the server log only (push to the phone is not wired yet)',
       notify: async (t: string) => void notified.push(t),
     },
+    alertsSent: {
+      sentOn: async (keys: readonly string[], date: string) =>
+        keys.filter((k) => sent.has(`${date}|${k}`)),
+      record: async (keys: readonly string[], date: string) =>
+        keys.forEach((k) => sent.add(`${date}|${k}`)),
+    },
+    timeZone: 'Asia/Tbilisi',
     ...overrides,
   } as unknown as ToolDeps;
   const registry = createToolRegistry(deps);
   const call = (name: ToolName, args: object) =>
     registry.get(name)!.handler(args as never, { mode: 'chat' }) as Promise<ToolResult>;
-  return { call, queries, notified, deadlines };
+  return { call, queries, notified, deadlines, sent, registry };
 }
 
 const text = (r: ToolResult) => r.content[0]!.text;
@@ -86,7 +95,7 @@ describe('get_quote reports facts only', () => {
     const r = await setup().call(TOOL.GET_QUOTE, { symbol: 'SMH' });
     expect(r.isError).toBeUndefined();
     expect(r.structuredContent).toMatchObject({ symbol: 'SMH', available: false });
-    expect(String(r.structuredContent!.reason)).toMatch(/does not cover this symbol/);
+    expect(String(r.structuredContent!.reason)).toMatch(/not covered by the market-data plan/);
   });
 });
 
@@ -107,11 +116,93 @@ describe("search_emails leaves out the user's own sent mail by default", () => {
 describe('notify_user says where the notification really went', () => {
   it('does not claim a push was delivered', async () => {
     const s = setup();
-    const r = await s.call(TOOL.NOTIFY_USER, { title: 'NVDA -7%', body: 'Crossed 5%.' });
+    const r = await s.call(TOOL.NOTIFY_USER, {
+      title: 'NVDA -7%',
+      body: 'Crossed 5%.',
+      about: [{ kind: 'drop', subject: 'NVDA' }],
+    });
     expect(text(r)).toBe(
       'Notification "NVDA -7%" recorded in the server log only (push to the phone is not wired yet).',
     );
     expect(s.notified).toEqual(['NVDA -7%']);
+  });
+});
+
+describe('notify_user sends one notification per item per local day (AlertSent)', () => {
+  const drop = {
+    title: 'NVDA -7%',
+    body: 'Crossed 5%.',
+    about: [{ kind: 'drop', subject: 'nvda' }],
+  };
+
+  it('a repeat for the same item the same day sends nothing and says so', async () => {
+    const s = setup();
+    await s.call(TOOL.NOTIFY_USER, drop);
+    const again = await s.call(TOOL.NOTIFY_USER, { ...drop, title: 'NVDA again' });
+    expect(text(again)).toBe('Already notified today about drop:NVDA; nothing was sent this time.');
+    expect(again.isError).toBeUndefined();
+    expect(s.notified).toEqual(['NVDA -7%']);
+    expect([...s.sent]).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}\|drop:NVDA$/)]);
+  });
+
+  it('sends when at least one covered item is new, and records only the new ones', async () => {
+    const s = setup();
+    await s.call(TOOL.NOTIFY_USER, drop);
+    const r = await s.call(TOOL.NOTIFY_USER, {
+      title: 'Deadline',
+      body: 'Report due.',
+      about: [
+        { kind: 'drop', subject: 'NVDA' },
+        { kind: 'overdue', subject: 'd-1' },
+      ],
+    });
+    expect(text(r)).toMatch(/recorded in .*Already notified earlier today: drop:NVDA\./);
+    expect(s.notified).toEqual(['NVDA -7%', 'Deadline']);
+    expect(s.sent.size).toBe(2);
+  });
+});
+
+describe('dry run (invokeTool)', () => {
+  it('write tools only describe what they would do; read tools run', async () => {
+    const s = setup();
+    const ctx = { mode: 'scheduled' as const, dryRun: true };
+    const args = { title: 'OM — Quiz 10', dueAt: '2026-12-08T20:00:00+04:00' };
+    const r = await invokeTool(s.registry.get(TOOL.ADD_DEADLINE)!, args, ctx);
+    expect(text(r)).toBe(
+      `DRY RUN: would call add_deadline with ${JSON.stringify(args)}. Nothing was written, sent or notified.`,
+    );
+    expect(s.deadlines).toHaveLength(0);
+
+    for (const name of [
+      TOOL.NOTIFY_USER,
+      TOOL.UPDATE_WATCHLIST,
+      TOOL.REMEMBER,
+      TOOL.SAVE_BRIEF,
+      TOOL.SEND_EMAIL,
+    ]) {
+      const out = await invokeTool(s.registry.get(name)!, {}, ctx);
+      expect(text(out)).toMatch(/^DRY RUN: would call /);
+    }
+    expect(s.notified).toEqual([]);
+
+    const quote = await invokeTool(s.registry.get(TOOL.GET_QUOTE)!, { symbol: 'NVDA' }, ctx);
+    expect(quote.structuredContent).toMatchObject({ symbol: 'NVDA', available: true });
+  });
+});
+
+describe('add_deadline note', () => {
+  it('stores an uncertainty note', async () => {
+    const s = setup();
+    const r = await s.call(TOOL.ADD_DEADLINE, {
+      title: 'OR — Quiz 5',
+      dueAt: '2026-12-08T20:00:00+04:00',
+      note: 'time uncertain: 18:00 vs 20:00',
+    });
+    expect(r.structuredContent).toMatchObject({
+      created: true,
+      note: 'time uncertain: 18:00 vs 20:00',
+    });
+    expect(s.deadlines[0]!.note).toBe('time uncertain: 18:00 vs 20:00');
   });
 });
 

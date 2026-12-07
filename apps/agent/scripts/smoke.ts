@@ -2,6 +2,11 @@
  * pnpm smoke — runs the agent against the REAL services through the real code
  * paths and prints a short, secret-free report.
  *
+ * ALWAYS A DRY RUN: every run is built with `dryRun: true`, so tools that are
+ * not read-only (add_deadline, update_watchlist, remember, save_brief,
+ * notify_user, send_email drafts) only answer "DRY RUN: would …". Reads hit
+ * Gmail, Finnhub and Postgres for real; nothing is written or notified.
+ *
  *   a) a chat query (AgentOptions.build('chat') + query(), as ChatController does)
  *   b) the run-brief consumer's agent run for the enabled topics (NOT saved)
  *   0) watchlist check: get_quote (the real tool handler) for every watchlist
@@ -30,6 +35,7 @@ import {
   type ToolRegistry,
   AgentOptions,
   checkInit,
+  invokeTool,
   loadSdk,
   observe,
   outputPrunerHook,
@@ -219,13 +225,15 @@ function useHostDatabase(): void {
 async function watchlistCheck(registry: ToolRegistry, watchlist: WatchlistRepository) {
   const tickers = (await watchlist.list()).map((i) => i.ticker);
   const tool = registry.get(TOOL.GET_QUOTE)!;
+  const ctx = { mode: 'chat' as const, dryRun: true };
   console.log(`\n=== 0) watchlist check: get_quote for ${tickers.length} tickers ===`);
   const unavailable: string[] = [];
   let errors = 0;
   for (const symbol of tickers) {
-    const r = await tool.handler({ symbol }, { mode: 'chat' });
+    const r = await invokeTool(tool, { symbol }, ctx);
     const s = r.structuredContent as
-      { available: boolean; changePct?: number; crossesDropThreshold?: boolean } | undefined;
+      | { available: boolean; changePct?: number; crossesDropThreshold?: boolean; stale?: boolean }
+      | undefined;
     if (r.isError) {
       errors++;
       console.log(`  ${symbol.padEnd(6)} ERROR ${short(r.content[0]?.text.split('\n')[0] ?? '')}`);
@@ -233,7 +241,11 @@ async function watchlistCheck(registry: ToolRegistry, watchlist: WatchlistReposi
       unavailable.push(symbol);
       console.log(`  ${symbol.padEnd(6)} unavailable (plan does not cover it)`);
     } else {
-      const flag = s.crossesDropThreshold ? '  crosses drop threshold' : '';
+      const flag = s.stale
+        ? '  stale (markets closed)'
+        : s.crossesDropThreshold
+          ? '  crosses drop threshold'
+          : '';
       console.log(`  ${symbol.padEnd(6)} ok ${s.changePct}%${flag}`);
     }
   }
@@ -249,7 +261,9 @@ async function chat(
   const report: RunReport = { calls: [], results: [], hooks: [] };
   const obs = observer(report);
   const { query } = await loadSdk();
-  const options = observe(observe(await agentOptions.build('chat'), obs), { hooks: extra });
+  const options = observe(observe(await agentOptions.build('chat', { dryRun: true }), obs), {
+    hooks: extra,
+  });
   try {
     for await (const m of query({ prompt, options })) {
       obs.onMessage?.(m);
@@ -261,9 +275,12 @@ async function chat(
   return report;
 }
 
+const BRIEF_TURN_GOAL = 12;
+
 async function main(): Promise<void> {
   validateEnv(agentEnvSchema, process.env); // fail fast; messages name variables only
   useHostDatabase();
+  console.log('DRY RUN: write tools only describe what they would do; nothing is saved or sent.');
 
   const app = await NestFactory.createApplicationContext(SmokeModule, {
     logger: ['error', 'warn', 'log'],
@@ -283,7 +300,10 @@ async function main(): Promise<void> {
     try {
       const brief = await app
         .get(RunBriefConsumer)
-        .produce({ trigger: 'manual', requestedAt: new Date().toISOString() }, observer(b));
+        .produce(
+          { trigger: 'manual', requestedAt: new Date().toISOString() },
+          { observer: observer(b), dryRun: true },
+        );
       briefText = brief
         ? `${brief.markdown}\n\nflagged: ${JSON.stringify(brief.flagged)}`
         : '(no enabled topics)';
@@ -291,8 +311,12 @@ async function main(): Promise<void> {
       failed = true;
       briefText = `brief failed: ${err instanceof Error ? err.message : String(err)}`;
     }
-    print('b) run-brief (enabled topics, not saved)', b, briefText);
+    print('b) run-brief (enabled topics, dry run, not saved)', b, briefText);
     failed ||= b.result?.subtype !== 'success';
+    const briefTurns = b.result?.turns;
+    console.log(
+      `brief turns: ${briefTurns ?? '?'} (goal ≤ ${BRIEF_TURN_GOAL}${briefTurns !== undefined && briefTurns > BRIEF_TURN_GOAL ? ' — OVER GOAL' : ''})`,
+    );
 
     const c = await chat(agentOptions, ERROR_PROBE_PROMPT);
     print('c) unknown-ticker probe', c);

@@ -1,5 +1,6 @@
 import type {
   ActionRepository,
+  AlertSentRepository,
   BriefRepository,
   DeadlineRepository,
   MailReader,
@@ -22,6 +23,10 @@ export interface ToolDeps {
   settings: SettingsRepository;
   briefs: BriefRepository;
   notifier: Notifier;
+  /** notify_user de-duplication: one notification per (kind, subject, local date). */
+  alertsSent: AlertSentRepository;
+  /** APP_TZ: what "today" means for alert de-duplication. */
+  timeZone: string;
 }
 
 /** Settings keys read by tools (values are numbers). */

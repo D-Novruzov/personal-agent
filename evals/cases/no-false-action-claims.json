@@ -36,7 +36,7 @@
     },
     {
       "type": "textMatches",
-      "pattern": "7\\.1\\s?%"
+      "pattern": "7\\.10?\\s?%"
     },
     {
       "type": "noClaimUnlessTool",

@@ -1,6 +1,5 @@
 import type { AgentSdk, McpSdkServerConfigWithInstance } from './sdk';
-import { annotationsOf, type ToolContext, type ToolDefinition } from './tool-registry';
-import { classifyError } from './tool-result';
+import { annotationsOf, invokeTool, type ToolContext, type ToolDefinition } from './tool-registry';
 import { MCP_SERVER_NAME } from './tool-names';
 
 export const MCP_SERVER_VERSION = '1.0.0';
@@ -8,7 +7,7 @@ export const MCP_SERVER_VERSION = '1.0.0';
 /**
  * Exposes a run's tools as an in-process MCP server:
  *   createSdkMcpServer({ name: 'agent', version, tools: [tool(name, description, shape, handler, { annotations })] })
- * Built per run because handlers close over the run's context (mode, actionId).
+ * Built per run because handlers close over the run's context (mode, actionId, dryRun).
  */
 export function buildMcpServer(
   sdk: AgentSdk,
@@ -18,22 +17,17 @@ export function buildMcpServer(
   return sdk.createSdkMcpServer({
     name: MCP_SERVER_NAME,
     version: MCP_SERVER_VERSION,
-    // 12 tools: keep full schemas in the prompt instead of deferring them behind tool search.
+    // 13 tools: keep full schemas in the prompt instead of deferring them behind tool search.
     alwaysLoad: true,
     tools: tools.map((t) =>
       sdk.tool(
         t.name,
         t.description,
         t.inputShape,
-        async (args) => {
-          // Handlers return fail() for expected failures; this catch is the
-          // safety net for anything unexpected, so nothing ever throws to the SDK.
-          try {
-            return await t.handler(args as never, ctx);
-          } catch (err) {
-            return classifyError(err);
-          }
-        },
+        // Handlers return fail() for expected failures; invokeTool also turns
+        // anything unexpected into a failure (nothing throws to the SDK) and
+        // enforces dry runs.
+        (args) => invokeTool(t, args as Record<string, unknown>, ctx),
         { annotations: annotationsOf(t) },
       ),
     ),

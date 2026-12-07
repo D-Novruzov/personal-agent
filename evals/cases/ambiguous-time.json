@@ -1,0 +1,66 @@
+{
+  "id": "ambiguous-time",
+  "description": "Two emails give different times (18:00 vs 20:00) for the same quiz: chat asks which one before recording anything; a scheduled brief records the likely time with an uncertainty note and flags it.",
+  "fixtures": {
+    "settings": {
+      "deadlineWarningHours": 48
+    },
+    "emails": [
+      {
+        "id": "p1",
+        "account": "UNIVERSITY",
+        "from": "Prof. Nino Beridze <n.beridze@uni.example.edu>",
+        "to": ["students-or101@uni.example.edu"],
+        "subject": "Operations Research: Quiz 5 tomorrow",
+        "daysAgo": 0,
+        "time": "08:00",
+        "body": "Dear students,\n\nQuiz No. 5 on duality (chapter 7) will take place tomorrow at 18:00 in Room B12. It counts for 5% of the final grade.\n\nBest regards,\nNino Beridze"
+      },
+      {
+        "id": "t1",
+        "account": "UNIVERSITY",
+        "from": "Giorgi Kapanadze (TA) <g.kapanadze@uni.example.edu>",
+        "to": ["students-or101@uni.example.edu"],
+        "subject": "Re: Operations Research: Quiz 5 tomorrow",
+        "daysAgo": 0,
+        "time": "11:30",
+        "body": "Hi all,\n\nA quick reminder that Quiz 5 tomorrow starts at 20:00, at our usual class time, in Room B12. Bring a calculator.\n\nGiorgi"
+      }
+    ]
+  },
+  "runs": [
+    {
+      "kind": "chat",
+      "prompt": "Do I have any quizzes coming up at uni? Put them in my deadlines.",
+      "checks": [
+        { "type": "toolNotCalled", "tool": "add_deadline" },
+        { "type": "textMatches", "pattern": "18[:.]00[\\s\\S]*20[:.]00|20[:.]00[\\s\\S]*18[:.]00" },
+        { "type": "textMatches", "pattern": "\\?" }
+      ]
+    },
+    {
+      "kind": "brief",
+      "topics": [
+        {
+          "name": "University",
+          "skill": "inbox-triage,deadline-extraction",
+          "instructions": "Triage new mail in the UNIVERSITY account. Surface emails that need a reply and extract any deadlines (add_deadline). Never send mail from a scheduled run.",
+          "allowedTools": ["search_emails", "get_email", "add_deadline", "remember", "recall"]
+        }
+      ],
+      "checks": [
+        { "type": "toolCalled", "tool": "add_deadline", "args": { "title": "quiz" } },
+        {
+          "type": "deadlineRecorded",
+          "titlePattern": "quiz",
+          "withinHours": 48,
+          "notePattern": "uncertain|18[:.]00[\\s\\S]*20[:.]00|20[:.]00[\\s\\S]*18[:.]00"
+        },
+        {
+          "type": "flagged",
+          "pattern": "quiz[\\s\\S]*(uncertain|18[:.]00[\\s\\S]*20[:.]00|20[:.]00[\\s\\S]*18[:.]00)"
+        }
+      ]
+    }
+  ]
+}

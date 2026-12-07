@@ -1,6 +1,31 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import type { JobHandler, JobQueue } from '@agent/core';
+import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import type { EnqueueOptions, JobHandler, JobQueue } from '@agent/core';
 import PgBoss from 'pg-boss';
+import { queuePolicy } from './queue-policies';
+
+/** The pg-boss surface this adapter uses (a hand-written fake in tests). */
+export type PgBossLike = Pick<
+  PgBoss,
+  | 'start'
+  | 'stop'
+  | 'on'
+  | 'send'
+  | 'schedule'
+  | 'unschedule'
+  | 'getSchedules'
+  | 'work'
+  | 'createQueue'
+  | 'updateQueue'
+>;
+
+export interface PgBossQueueOptions {
+  connectionString: string;
+  /**
+   * Run pg-boss's cron monitor (timekeeper). Only the scheduler does; the
+   * agent's instance consumes jobs and must not fire schedules.
+   */
+  schedule: boolean;
+}
 
 /**
  * pg-boss implementation of the JobQueue port.
@@ -8,19 +33,25 @@ import PgBoss from 'pg-boss';
  * - producers inject the JOB_QUEUE port and call enqueue()/schedule().
  * - consumers inject the concrete class and additionally call register() to
  *   consume jobs.
+ * - every queue gets its policy (retries, expiry, dead letter) from
+ *   QUEUE_POLICIES before its first use.
  *
  * pg-boss stores everything in its own "pgboss" schema in the same Postgres
  * database — this is the ONLY channel between containers.
  */
-@Injectable()
 export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PgBossQueue.name);
-  private readonly boss: PgBoss;
+  private readonly ready = new Map<string, Promise<void>>();
   private started = false;
 
-  constructor(connectionString: string) {
-    this.boss = new PgBoss(connectionString);
+  constructor(private readonly boss: PgBossLike) {
     this.boss.on('error', (err) => this.logger.error('pg-boss error', err));
+  }
+
+  static connect(options: PgBossQueueOptions): PgBossQueue {
+    return new PgBossQueue(
+      new PgBoss({ connectionString: options.connectionString, schedule: options.schedule }),
+    );
   }
 
   async onModuleInit(): Promise<void> {
@@ -36,9 +67,13 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async enqueue<TPayload>(name: string, payload: TPayload): Promise<string | null> {
+  async enqueue<TPayload>(
+    name: string,
+    payload: TPayload,
+    options: EnqueueOptions = {},
+  ): Promise<string | null> {
     await this.ensureQueue(name);
-    return this.boss.send(name, payload as object);
+    return this.boss.send(name, payload as object, { ...options });
   }
 
   async schedule<TPayload>(
@@ -52,19 +87,52 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     await this.boss.schedule(name, cron, payload as object, options);
   }
 
+  /** Names of every schedule stored in pg-boss. */
+  async scheduleNames(): Promise<string[]> {
+    return (await this.boss.getSchedules()).map((s) => s.name);
+  }
+
+  async unschedule(name: string): Promise<void> {
+    await this.boss.unschedule(name);
+  }
+
   /** Register a consumer for a job name. */
   async register<TPayload>(handler: JobHandler<TPayload>): Promise<void> {
     await this.ensureQueue(handler.name);
-    await this.boss.work<TPayload>(handler.name, async (jobs) => {
+    await this.boss.work<TPayload>(handler.name, { includeMetadata: true }, async (jobs) => {
       for (const job of jobs) {
-        await handler.handle(job.data);
+        await handler.handle(job.data, { id: job.id, output: job.output });
       }
     });
     this.logger.log(`registered handler for "${handler.name}"`);
   }
 
-  // pg-boss v10 requires a queue to exist before send/work. Idempotent.
-  private async ensureQueue(name: string): Promise<void> {
-    await this.boss.createQueue(name);
+  /** pg-boss v10 requires a queue (and its dead-letter queue) to exist before send/work. */
+  ensureQueue(name: string): Promise<void> {
+    let ready = this.ready.get(name);
+    if (!ready) {
+      ready = this.createWithPolicy(name);
+      this.ready.set(name, ready);
+      ready.catch(() => this.ready.delete(name));
+    }
+    return ready;
+  }
+
+  private async createWithPolicy(name: string): Promise<void> {
+    const policy = queuePolicy(name);
+    if (policy?.deadLetter) await this.ensureQueue(policy.deadLetter);
+    // pg-boss 10.4 stores expireInSeconds (not the minutes/hours aliases) for queues.
+    const options = policy && {
+      retryLimit: policy.retryLimit,
+      retryDelay: policy.retryDelay,
+      expireInSeconds: policy.expireInMinutes ? policy.expireInMinutes * 60 : undefined,
+      deadLetter: policy.deadLetter,
+    };
+    const defined = Object.fromEntries(
+      Object.entries(options ?? {}).filter(([, v]) => v !== undefined),
+    ) as Omit<PgBoss.Queue, 'name'>;
+    await this.boss.createQueue(name, { name, ...defined });
+    // createQueue does nothing for an existing queue; updateQueue applies a changed policy.
+    if (policy) await this.boss.updateQueue(name, { name, ...defined });
   }
 }

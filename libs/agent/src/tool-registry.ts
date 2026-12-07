@@ -1,7 +1,7 @@
 import { z, type ZodRawShape } from 'zod';
 import type { AutonomyLevel, RunMode } from './modes';
 import { RUN_PROFILES } from './run-profiles';
-import type { ToolResult } from './tool-result';
+import { classifyError, ok, type ToolResult } from './tool-result';
 import { mcpName, type McpToolName, type ToolName } from './tool-names';
 
 /** Per-run context handed to every tool handler. */
@@ -9,6 +9,11 @@ export interface ToolContext {
   mode: RunMode;
   /** Set only in execute-action mode: the APPROVED action being executed. */
   actionId?: string;
+  /**
+   * Dry run (pnpm smoke): tools that are not read-only do not run; they
+   * return "DRY RUN: would …" with their arguments. Enforced in invokeTool().
+   */
+  dryRun?: boolean;
 }
 
 /** MCP tool annotations (custom-tools docs). Metadata, not enforcement. */
@@ -62,6 +67,29 @@ export const annotationsOf = (def: ToolDefinition<any>): ToolAnnotations => ({
   ...defaultAnnotations(def.autonomy),
   ...def.annotations,
 });
+
+/**
+ * The one way a tool handler is called (MCP server, dead-letter consumer, smoke).
+ * In a dry run, anything not annotated read-only — add_deadline, update_watchlist,
+ * remember, save_brief, notify_user, send_email — is described, never executed.
+ * Unexpected exceptions become classified failures; nothing throws.
+ */
+export async function invokeTool(
+  def: ToolDefinition<any>,
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+): Promise<ToolResult> {
+  if (ctx.dryRun && !annotationsOf(def).readOnlyHint) {
+    return ok(
+      `DRY RUN: would call ${def.name} with ${JSON.stringify(args)}. Nothing was written, sent or notified.`,
+    );
+  }
+  try {
+    return await def.handler(args as never, ctx);
+  } catch (err) {
+    return classifyError(err);
+  }
+}
 
 /**
  * Registry of every tool the agent can have. Registration is data (name,

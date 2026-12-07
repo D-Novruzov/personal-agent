@@ -10,6 +10,7 @@ type DeadlineRow = {
   account: Deadline['account'];
   sourceMsgId: string | null;
   status: DeadlineStatus;
+  note: string | null;
 };
 
 const toDomain = (row: DeadlineRow): Deadline => ({
@@ -20,6 +21,7 @@ const toDomain = (row: DeadlineRow): Deadline => ({
   account: row.account,
   sourceMsgId: row.sourceMsgId,
   status: row.status,
+  note: row.note,
 });
 
 @Injectable()
@@ -34,6 +36,7 @@ export class PrismaDeadlineRepository implements DeadlineRepository {
         source: data.source,
         account: data.account ?? null,
         sourceMsgId: data.sourceMsgId ?? null,
+        note: data.note ?? null,
       },
     });
     return toDomain(row as DeadlineRow);

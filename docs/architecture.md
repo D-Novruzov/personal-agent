@@ -132,24 +132,70 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
   autonumber
-  participant Cron as pg-boss cron
+  participant Cron as pg-boss cron (scheduler only)
   participant Sch as scheduler: MorningBriefJob
   participant Q as pg-boss (postgres)
   participant J as agent: RunBriefConsumer
+  participant F as Finnhub (MarketData port)
   participant R as query() (scheduled options)
   participant DB as postgres
-  Cron->>Sch: tick "morning-brief"
-  Sch->>DB: JobRun RUNNING
-  Sch->>Q: enqueue run-brief
+  Cron->>Sch: tick "morning-brief" (07:30 APP_TZ)
+  Sch->>DB: JobRun morning-brief RUNNING
+  Sch->>Q: enqueue run-brief, singletonKey brief:<local date>
   Sch->>DB: JobRun SUCCEEDED
   Q->>J: run-brief
-  J->>DB: enabled topics
-  J->>R: query(prompt, build('scheduled', {skills, allowedTools, outputSchema}))
-  R->>R: agent picks tools per topic (quotes, news, mail, deadlines)
-  R-->>J: result message: structured_output {markdown, flagged}
-  J->>DB: upsert single Brief row
+  J->>DB: JobRun run-brief RUNNING; enabled topics, watchlist, deadlines
+  J->>F: quotes for the whole watchlist (sequential, paced)
+  J->>J: DropAlertRule + market calendar -> <market> block
+  J->>R: query(prompt with <market>, build('scheduled', {skills, allowedTools, outputSchema}))
+  R->>R: agent: mail, news, deadlines (no quote calls)
+  R-->>J: result: structured_output {markdown, flagged}
+  J->>DB: upsert Brief; JobRun SUCCEEDED (or FAILED + rethrow -> retry -> job-failed)
   Note over J: Adding a Topic row adds a section — no code change.
 ```
+
+### Daily alerts
+
+The scheduler's tick computes due (DeadlineWindowRule) and overdue (OverdueDeadlineRule, ≤ 7 days)
+deadlines. The agent's `RunAlertsConsumer` pre-fetches quotes, applies `DropAlertRule` (no drop
+alerts while US markets are closed: weekends, NYSE holidays, quotes older than the last session),
+removes items already notified today (`AlertSent`), and only if something is left runs the agent,
+which looks up the cause of each drop (`get_company_news`) and calls `notify_user` **once**. The
+tool records every covered item in `AlertSent`: one notification per (kind, subject, local date).
+
+### Job flow and policies
+
+```
+scheduler (pg-boss schedule:true)            agent (pg-boss schedule:false)
+morning-brief tick ── enqueue ──▶ run-brief ───────────┐
+daily-alerts tick  ── enqueue ──▶ run-alerts ──────────┤ final failure
+POST /api/brief/run ─ enqueue ──▶ run-brief            ├──────────────▶ job-failed ─▶ notify_user
+POST /actions/:id/approve ──────▶ execute-approved-action ┘
+```
+
+| Queue                     | Retries          | Expires | Dead letter  | Idempotency key                                                       |
+| ------------------------- | ---------------- | ------- | ------------ | --------------------------------------------------------------------- |
+| `morning-brief` (tick)    | 2, after 60 s    | default | —            | —                                                                     |
+| `daily-alerts` (tick)     | 2, after 60 s    | default | —            | —                                                                     |
+| `run-brief`               | 1, after 600 s   | 30 min  | `job-failed` | `brief:<local date>` (1-day slot); manual `brief:manual` (120 s slot) |
+| `run-alerts`              | 0                | 20 min  | `job-failed` | `alerts:<local date>` (1-day slot)                                    |
+| `execute-approved-action` | 0 (never resend) | 10 min  | `job-failed` | —                                                                     |
+| `job-failed`              | 0                | 5 min   | —            | notify once per queue per day (AlertSent)                             |
+
+- Policies live in `libs/queue/src/queue-policies.ts` and are applied with pg-boss
+  `createQueue` + `updateQueue` (10.4: `createQueue` does nothing for an existing queue).
+- Idempotency: pg-boss only enforces `singletonKey` together with `singletonSeconds` (a slot
+  aligned to the Unix epoch). The local date in the key keeps days apart; the slot catches repeats
+  within the day (cron tick + catch-up, a retried tick). A double tap on "Brief me now" within the
+  same 2-minute slot gets `{status: "already_running"}`.
+- Permanent errors: a consumer whose payload fails zod validation records `FAILED` and returns
+  without throwing — no retry, no dead letter. Every other failure is recorded and rethrown.
+- Visibility: ticks and consumers each record a `JobRun` (consumers under their queue name);
+  `GET /api/jobs/recent` returns the last 20.
+- On scheduler start: schedules with no registered `ScheduledJob` are unscheduled; a job whose time
+  today (APP_TZ) has passed without a successful run today runs once now (catch-up). Jobs are a
+  Nest multi-provider (`SCHEDULED_JOBS`): a new job is a class plus one entry in `JOBS`.
+- Only the scheduler's pg-boss runs the cron monitor (`schedule: true`).
 
 ### Approve -> send
 
@@ -179,6 +225,7 @@ sequenceDiagram
     G-->>R: deny
     J->>DB: still APPROVED after run -> FAILED
   end
+  J->>DB: JobRun execute-approved-action (FAILED -> job-failed notification, never retried)
 ```
 
 ## 5. Ports & adapters
@@ -186,13 +233,13 @@ sequenceDiagram
 `libs/core` holds interfaces and Symbol DI tokens; `apps/agent/src/adapters/adapters.module.ts` is
 the single place they are bound.
 
-| Token           | Port           | Adapter                              |
-| --------------- | -------------- | ------------------------------------ |
-| `MAIL_READER`   | `MailReader`   | `GmailRestMailReader` (`libs/gmail`) |
-| `MAIL_SENDER`   | `MailSender`   | `GmailRestMailSender` (`libs/gmail`) |
-| `MARKET_DATA`   | `MarketData`   | `FinnhubMarketData` (`libs/market`)  |
-| `GOOGLE_TOKENS` | `GoogleTokens` | `GoogleTokenService` (`libs/gmail`)  |
-| `*_REPOSITORY`  | repositories   | Prisma repositories (`libs/db`)      |
+| Token           | Port                                       | Adapter                              |
+| --------------- | ------------------------------------------ | ------------------------------------ |
+| `MAIL_READER`   | `MailReader`                               | `GmailRestMailReader` (`libs/gmail`) |
+| `MAIL_SENDER`   | `MailSender`                               | `GmailRestMailSender` (`libs/gmail`) |
+| `MARKET_DATA`   | `MarketData`                               | `FinnhubMarketData` (`libs/market`)  |
+| `GOOGLE_TOKENS` | `GoogleTokens`                             | `GoogleTokenService` (`libs/gmail`)  |
+| `*_REPOSITORY`  | repositories (incl. `AlertSentRepository`) | Prisma repositories (`libs/db`)      |
 
 `GoogleTokenService`: single-flight refresh, access tokens in memory only; `invalid_grant` ->
 `ReauthRequiredError` -> the tool layer calls `notify_user` asking to re-authorise. Read and send
@@ -200,8 +247,9 @@ use separate refresh tokens per account (PERSONAL, UNIVERSITY).
 
 ## 6. Data
 
-Prisma models: `Setting`, `WatchlistItem`, `Deadline`, `Action`, `AlertSent`, `JobRun`, `Topic`,
-`Brief` (single row, id `latest`, upserted). Seeded topics: **Markets** (`stock-research`, market
+Prisma models: `Setting`, `WatchlistItem`, `Deadline` (with an optional `note`, e.g. "time
+uncertain: 18:00 vs 20:00"), `Action`, `AlertSent` (one row per alert key and local date),
+`JobRun`, `Topic`, `Brief` (single row, id `latest`, upserted). Seeded topics: **Markets** (`stock-research`, market
 tools) and **University** (`inbox-triage,deadline-extraction`, mail + deadline tools).
 
 ## 7. Boundaries (enforced by ESLint)

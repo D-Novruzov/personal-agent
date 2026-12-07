@@ -1,10 +1,22 @@
 import { z } from 'zod';
+import { alertKey, localDate, type AlertKind } from '@agent/core';
 import { accountSchema } from '@agent/contracts';
 import { truncate } from '../text';
 import { TOOL } from '../tool-names';
 import type { ToolDefinition } from '../tool-registry';
 import { attempt, data, fail, ok } from '../tool-result';
 import { MEMORY_PREFIX, type ToolDeps } from './deps';
+
+const ALERT_KINDS = [
+  'drop',
+  'deadline',
+  'overdue',
+  'job-failed',
+  'other',
+] as const satisfies readonly AlertKind[];
+const alertKindSchema = z
+  .enum(ALERT_KINDS)
+  .describe('drop (stock fall), deadline (due soon), overdue, job-failed, other');
 
 /** write-reversible: changes only our own DB state; never leaves the system. */
 export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
@@ -13,6 +25,7 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     dueAt: z.ZodString;
     account: z.ZodOptional<typeof accountSchema>;
     sourceMsgId: z.ZodOptional<z.ZodString>;
+    note: z.ZodOptional<z.ZodString>;
   }> = {
     name: TOOL.ADD_DEADLINE,
     autonomy: 'write-reversible',
@@ -20,8 +33,9 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
       'Record a deadline: any dated obligation of the user — submission, payment, registration, quiz, exam, midterm, presentation.',
       'Use it when an email or the user states an explicit date. For in-class quizzes/exams, dueAt is the class start time.',
       'Do NOT use it for vague dates ("soon", "next term") or for events the user only attends without an obligation.',
+      'In chat, if sources disagree on the date or time (e.g. 18:00 in one email, 20:00 in another), ask the user before calling it.',
       'Safe to repeat: an open deadline with the same title on the same day, or from the same email, is not added twice.',
-      'Input: title, dueAt (ISO 8601 with offset), optional account and sourceMsgId (the email it came from).',
+      'Input: title, dueAt (ISO 8601 with offset), optional account, sourceMsgId (the email it came from) and note (e.g. "time uncertain: 18:00 vs 20:00").',
       'Returns { id, title, dueAt, created } — created is false when it was already recorded.',
     ].join('\n'),
     inputShape: {
@@ -41,8 +55,15 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
         .string()
         .optional()
         .describe('Email id it was extracted from; makes the call safe to repeat'),
+      note: z
+        .string()
+        .max(200)
+        .optional()
+        .describe(
+          'Short caveat shown with the deadline, e.g. "time uncertain: 18:00 vs 20:00" (scheduled runs, conflicting sources)',
+        ),
     },
-    handler: ({ title, dueAt, account, sourceMsgId }) =>
+    handler: ({ title, dueAt, account, sourceMsgId, note }) =>
       attempt(async () => {
         const due = new Date(dueAt);
         const sameDay = (d: Date) =>
@@ -67,8 +88,15 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
           source: sourceMsgId ? 'EMAIL' : 'MANUAL',
           account: account ?? null,
           sourceMsgId: sourceMsgId ?? null,
+          note: note ?? null,
         });
-        return data({ id: d.id, title: d.title, dueAt: d.dueAt.toISOString(), created: true });
+        return data({
+          id: d.id,
+          title: d.title,
+          dueAt: d.dueAt.toISOString(),
+          ...(d.note ? { note: d.note } : {}),
+          created: true,
+        });
       }),
   };
 
@@ -199,24 +227,54 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
       }),
   };
 
-  const notifyUser: ToolDefinition<{ title: z.ZodString; body: z.ZodString }> = {
+  const notifyUser: ToolDefinition<{
+    title: z.ZodString;
+    body: z.ZodString;
+    about: z.ZodArray<z.ZodObject<{ kind: typeof alertKindSchema; subject: z.ZodString }>>;
+  }> = {
     name: TOOL.NOTIFY_USER,
     autonomy: 'write-reversible',
     description: [
       'Notify the user about something urgent.',
-      'Use it only for things that need attention today: a fall past the drop threshold, a deadline inside the warning window.',
+      'Use it only for things that need attention today: a fall past the drop threshold, a deadline inside the warning window, an overdue deadline.',
       'Do NOT use it for routine information (put that in the brief) or in chat (just answer).',
-      'Input: a short title and one or two sentences.',
-      'Returns where the notification went (currently the server log; push is not wired yet). Report it to the user exactly that way.',
+      'At most one notification per item per day: items already notified today are skipped, and if all of them were, nothing is sent.',
+      'Input: a short title, one or two sentences, and `about` — every item the message covers (kind + subject: the ticker, or the deadline id).',
+      'Returns where the notification went, or that it was already sent today. Report it to the user exactly that way.',
     ].join('\n'),
     inputShape: {
       title: z.string().min(1).max(80).describe('Notification title, e.g. "AVGO -4.1%"'),
       body: z.string().min(1).max(500).describe('One or two short sentences'),
+      about: z
+        .array(
+          z.object({
+            kind: alertKindSchema,
+            subject: z
+              .string()
+              .min(1)
+              .max(100)
+              .describe('Ticker for drop, deadline id for deadline/overdue'),
+          }),
+        )
+        .min(1)
+        .max(20)
+        .describe('Every item this notification covers, e.g. [{kind:"drop",subject:"AVGO"}]'),
     },
-    handler: ({ title, body }) =>
+    handler: ({ title, body, about }) =>
       attempt(async () => {
+        const today = localDate(new Date(), deps.timeZone);
+        const keys = [...new Set(about.map((a) => alertKey(a.kind, a.subject)))];
+        const already = new Set(await deps.alertsSent.sentOn(keys, today));
+        const fresh = keys.filter((k) => !already.has(k));
+        if (fresh.length === 0) {
+          return ok(`Already notified today about ${keys.join(', ')}; nothing was sent this time.`);
+        }
         await deps.notifier.notify(title, body);
-        return ok(`Notification "${title}" recorded in ${deps.notifier.channel}.`);
+        await deps.alertsSent.record(fresh, today);
+        const skipped = already.size
+          ? ` Already notified earlier today: ${[...already].join(', ')}.`
+          : '';
+        return ok(`Notification "${title}" recorded in ${deps.notifier.channel}.${skipped}`);
       }),
   };
 

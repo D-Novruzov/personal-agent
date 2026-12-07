@@ -18,3 +18,6 @@ export const SETTINGS_REPOSITORY = Symbol('SettingsRepository');
 export const JOB_RUN_REPOSITORY = Symbol('JobRunRepository');
 export const TOPIC_REPOSITORY = Symbol('TopicRepository');
 export const BRIEF_REPOSITORY = Symbol('BriefRepository');
+export const ALERT_SENT_REPOSITORY = Symbol('AlertSentRepository');
+/** Multi-provider: every ScheduledJob the scheduler registers (an array). */
+export const SCHEDULED_JOBS = Symbol('ScheduledJobs');

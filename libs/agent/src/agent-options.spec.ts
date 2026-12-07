@@ -103,7 +103,14 @@ function snapshot(o: SdkOptions) {
   };
 }
 
-const READ = ['search_emails', 'get_email', 'get_quote', 'get_company_news', 'get_earnings'];
+const READ = [
+  'search_emails',
+  'get_email',
+  'get_quote',
+  'get_quotes',
+  'get_company_news',
+  'get_earnings',
+];
 const WRITE = [
   'add_deadline',
   'update_watchlist',

@@ -40,4 +40,17 @@ export class PrismaJobRunRepository implements JobRunRepository {
     });
     return toDomain(row as JobRunRow);
   }
+
+  async recent(limit: number): Promise<JobRun[]> {
+    const rows = await this.prisma.jobRun.findMany({ orderBy: { startedAt: 'desc' }, take: limit });
+    return rows.map((r) => toDomain(r as JobRunRow));
+  }
+
+  async succeededSince(jobName: string, since: Date): Promise<boolean> {
+    const row = await this.prisma.jobRun.findFirst({
+      where: { jobName, status: 'SUCCEEDED', startedAt: { gte: since } },
+      select: { id: true },
+    });
+    return row !== null;
+  }
 }

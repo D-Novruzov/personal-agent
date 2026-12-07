@@ -53,6 +53,11 @@ export interface AgentOptionsRequest {
   actionId?: string;
   /** Structured output: a JSON Schema (draft-07) for result.structured_output. */
   outputSchema?: Record<string, unknown>;
+  /**
+   * chat/scheduled: tools that are not read-only only describe what they
+   * would do ("DRY RUN: would …"). pnpm smoke always sets it.
+   */
+  dryRun?: boolean;
 }
 
 export interface AgentOptionsConfig {
@@ -104,10 +109,12 @@ export class AgentOptions {
     if (mode !== 'chat' && req.resume) throw new Error('only chat runs can resume a session');
     if (mode !== 'scheduled' && req.skills)
       throw new Error('only scheduled runs choose skills per request');
+    if (mode === 'execute-action' && req.dryRun)
+      throw new Error('execute-action has no dry run: it only runs for an approved action');
 
     const sdk = await this.sdkLoader();
     const tools = this.registry.forMode(mode, req.allowedTools);
-    const ctx = { mode, actionId: req.actionId };
+    const ctx = { mode, actionId: req.actionId, dryRun: req.dryRun === true };
     // Always an explicit list: the mode's skills, narrowed per request for scheduled runs.
     const skills =
       mode === 'scheduled'

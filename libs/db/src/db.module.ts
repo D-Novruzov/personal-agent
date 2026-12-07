@@ -1,6 +1,7 @@
 import { Global, Module } from '@nestjs/common';
 import {
   ACTION_REPOSITORY,
+  ALERT_SENT_REPOSITORY,
   BRIEF_REPOSITORY,
   DEADLINE_REPOSITORY,
   JOB_RUN_REPOSITORY,
@@ -10,6 +11,7 @@ import {
 } from '@agent/core';
 import { PrismaService } from './prisma.service';
 import { PrismaActionRepository } from './repositories/action.repository';
+import { PrismaAlertSentRepository } from './repositories/alert-sent.repository';
 import { PrismaBriefRepository } from './repositories/brief.repository';
 import { PrismaDeadlineRepository } from './repositories/deadline.repository';
 import { PrismaJobRunRepository } from './repositories/job-run.repository';
@@ -29,6 +31,7 @@ import { PrismaWatchlistRepository } from './repositories/watchlist.repository';
     { provide: JOB_RUN_REPOSITORY, useClass: PrismaJobRunRepository },
     { provide: TOPIC_REPOSITORY, useClass: PrismaTopicRepository },
     { provide: BRIEF_REPOSITORY, useClass: PrismaBriefRepository },
+    { provide: ALERT_SENT_REPOSITORY, useClass: PrismaAlertSentRepository },
   ],
   exports: [
     PrismaService,
@@ -39,6 +42,7 @@ import { PrismaWatchlistRepository } from './repositories/watchlist.repository';
     JOB_RUN_REPOSITORY,
     TOPIC_REPOSITORY,
     BRIEF_REPOSITORY,
+    ALERT_SENT_REPOSITORY,
   ],
 })
 export class DbModule {}

@@ -12,7 +12,14 @@ const names = (mode: Parameters<ToolRegistry['forMode']>[0], only?: string[]) =>
     .map((t) => t.name)
     .sort();
 
-const READ = ['get_company_news', 'get_earnings', 'get_email', 'get_quote', 'search_emails'];
+const READ = [
+  'get_company_news',
+  'get_earnings',
+  'get_email',
+  'get_quote',
+  'get_quotes',
+  'search_emails',
+];
 const WRITE = [
   'add_deadline',
   'notify_user',

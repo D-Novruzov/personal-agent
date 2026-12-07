@@ -34,5 +34,27 @@ export class DeadlineWindowRule implements AlertRule<Deadline> {
   }
 }
 
+/** Fires for OPEN deadlines that are past due by at most `maxDays` (default 7). */
+export class OverdueDeadlineRule implements AlertRule<Deadline> {
+  constructor(
+    public readonly maxDays = OVERDUE_MAX_DAYS,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  isSatisfiedBy(deadline: Deadline): boolean {
+    if (deadline.status !== 'OPEN') return false;
+    const ms = this.now().getTime() - deadline.dueAt.getTime();
+    return ms > 0 && ms <= this.maxDays * 86_400_000;
+  }
+}
+
+/** What a notification is about; one notification per (kind, subject, local date). */
+export type AlertKind = 'drop' | 'deadline' | 'overdue' | 'job-failed' | 'other';
+
+/** AlertSent key, e.g. "drop:NVDA", "deadline:<id>", "overdue:<id>". */
+export const alertKey = (kind: AlertKind, subject: string): string =>
+  `${kind}:${kind === 'drop' ? subject.trim().toUpperCase() : subject.trim()}`;
+
+export const OVERDUE_MAX_DAYS = 7;
 export const DEFAULT_DROP_ALERT_PCT = 5;
 export const DEFAULT_DEADLINE_WARNING_HOURS = 48;

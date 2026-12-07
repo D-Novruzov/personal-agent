@@ -15,6 +15,8 @@ export interface Deadline {
   account: AccountKind | null;
   sourceMsgId: string | null;
   status: DeadlineStatus;
+  /** E.g. "time uncertain: 18:00 vs 20:00" when sources disagree. */
+  note: string | null;
 }
 
 export type ActionType = 'SEND_EMAIL';

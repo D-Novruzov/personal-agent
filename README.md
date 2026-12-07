@@ -22,7 +22,7 @@ It is agent-first: code provides tools, permissions, hooks, skills and prompts; 
 ```
 
 - **agent** — the only container with a port and the only one with Claude, Gmail and market credentials. Every run (chat, scheduled, approved send) calls the SDK's `query()` with options from `AgentOptions` in `libs/agent`.
-- **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`. Crons run in `SCHEDULER_TZ` (default `Asia/Tbilisi`): brief 07:30, alerts 21:00, every day.
+- **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`. Crons run in `APP_TZ` (default `Asia/Tbilisi`; same setting in the agent): brief 07:30, alerts 21:00, every day. A run missed while the stack was down is caught up once on start.
 - **postgres** — the only channel between containers (pg-boss jobs + `actions` table).
 
 Run modes and what they may do:
@@ -142,16 +142,16 @@ The Gmail **send** refresh tokens live in the agent container, next to the agent
 
 ## Scripts
 
-| Script                                                    |                                                                |
-| --------------------------------------------------------- | -------------------------------------------------------------- |
-| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                                           |
-| `pnpm build`                                              | `tsc -b` over all libs + apps                                  |
-| `pnpm lint`                                               | ESLint incl. boundaries                                        |
-| `pnpm test`                                               | Vitest                                                         |
-| `pnpm eval`                                               | eval cases against the real agent with fixture data (`evals/`) |
-| `pnpm smoke`                                              | real-services smoke run (chat + brief, brief not saved)        |
-| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)                      |
-| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                                     |
+| Script                                                    |                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------- |
+| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                                                |
+| `pnpm build`                                              | `tsc -b` over all libs + apps                                       |
+| `pnpm lint`                                               | ESLint incl. boundaries                                             |
+| `pnpm test`                                               | Vitest                                                              |
+| `pnpm eval`                                               | eval cases against the real agent with fixture data (`evals/`)      |
+| `pnpm smoke`                                              | real-services smoke run, always a dry run (nothing written or sent) |
+| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)                           |
+| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                                          |
 
 ## Tech stack
 

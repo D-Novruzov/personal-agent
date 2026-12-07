@@ -37,6 +37,7 @@ export function DeadlinesScreen() {
               </div>
               <p className="truncate font-medium">{d.title}</p>
               <p className="text-xs text-slate-400">{new Date(d.dueAt).toLocaleString()}</p>
+              {d.note && <p className="text-xs text-amber-600 dark:text-amber-400">⚠ {d.note}</p>}
             </div>
             <div className="flex shrink-0 gap-2">
               <button

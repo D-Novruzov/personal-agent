@@ -2,7 +2,9 @@ import { resolve } from 'node:path';
 import { Module } from '@nestjs/common';
 import {
   ACTION_REPOSITORY,
+  ALERT_SENT_REPOSITORY,
   BRIEF_REPOSITORY,
+  DEFAULT_TIME_ZONE,
   DEADLINE_REPOSITORY,
   MAIL_READER,
   MAIL_SENDER,
@@ -29,6 +31,10 @@ export async function loadFacts(settings: SettingsRepository): Promise<Fact[]> {
     .map((s) => ({ key: s.key.slice(MEMORY_PREFIX.length), value: String(s.value) }));
 }
 
+/** APP_TZ (or its old name SCHEDULER_TZ), as resolved by the env schema. */
+export const appTimeZone = (env: NodeJS.ProcessEnv): string =>
+  env.APP_TZ || env.SCHEDULER_TZ || DEFAULT_TIME_ZONE;
+
 /** Options config from the (zod-validated) environment. */
 export function agentConfigFromEnv(
   env: NodeJS.ProcessEnv,
@@ -53,7 +59,7 @@ export function agentConfigFromEnv(
 
 /**
  * Wires the agent core. Expects the app to provide (globally) adapters for
- * MAIL_READER, MAIL_SENDER, MARKET_DATA and the repository tokens.
+ * MAIL_READER, MAIL_SENDER, MARKET_DATA and the repository tokens (incl. ALERT_SENT_REPOSITORY).
  */
 @Module({
   providers: [
@@ -70,9 +76,21 @@ export function agentConfigFromEnv(
         SETTINGS_REPOSITORY,
         BRIEF_REPOSITORY,
         NOTIFIER,
+        ALERT_SENT_REPOSITORY,
       ],
       useFactory: (...d: unknown[]) => {
-        const [mail, sender, market, actions, deadlines, watchlist, settings, briefs, notifier] = d;
+        const [
+          mail,
+          sender,
+          market,
+          actions,
+          deadlines,
+          watchlist,
+          settings,
+          briefs,
+          notifier,
+          alertsSent,
+        ] = d;
         return createToolRegistry({
           mail,
           sender,
@@ -83,6 +101,8 @@ export function agentConfigFromEnv(
           settings,
           briefs,
           notifier,
+          alertsSent,
+          timeZone: appTimeZone(process.env),
         } as ToolDeps);
       },
     },
@@ -96,6 +116,6 @@ export function agentConfigFromEnv(
       ) => new AgentOptions(registry, actions, agentConfigFromEnv(process.env, settings)),
     },
   ],
-  exports: [AgentOptions, TOOL_REGISTRY],
+  exports: [AgentOptions, TOOL_REGISTRY, NOTIFIER],
 })
 export class AgentModule {}

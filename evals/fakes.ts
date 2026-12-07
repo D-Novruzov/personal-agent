@@ -6,6 +6,7 @@ import {
   type AccountKind,
   type Action,
   type ActionRepository,
+  type AlertSentRepository,
   type ActionStatus,
   type Brief,
   type BriefRepository,
@@ -14,6 +15,8 @@ import {
   type DeadlineRepository,
   type DeadlineStatus,
   type EarningsEvent,
+  type JobRun,
+  type JobRunRepository,
   type MailMessage,
   type MailMessageSummary,
   type MailReader,
@@ -52,7 +55,8 @@ export interface EmailFixture {
 export interface Fixtures {
   watchlist?: Array<{ ticker: string; dropAlertPct?: number | null }>;
   settings?: Record<string, unknown>;
-  quotes?: Record<string, { price: number; changePct: number }>;
+  /** `daysOld`: quote from N days ago (e.g. a weekend). Default: now. */
+  quotes?: Record<string, { price: number; changePct: number; daysOld?: number }>;
   news?: Record<string, Array<{ headline: string; source?: string }>>;
   emails?: EmailFixture[];
 }
@@ -120,7 +124,7 @@ export class FixtureMarketData implements MarketData {
       previousClose,
       change: Number((q.price - previousClose).toFixed(2)),
       changePct: q.changePct,
-      at: new Date(),
+      at: new Date(Date.now() - (q.daysOld ?? 0) * DAY),
     };
   }
 
@@ -156,6 +160,7 @@ export class MemoryDeadlines implements DeadlineRepository {
       account: d.account ?? null,
       sourceMsgId: d.sourceMsgId ?? null,
       status: 'OPEN',
+      note: d.note ?? null,
     };
     this.rows.push(row);
     return row;
@@ -274,5 +279,34 @@ export class RecordingNotifier implements Notifier {
   readonly sent: Array<{ title: string; body: string }> = [];
   async notify(title: string, body: string) {
     this.sent.push({ title, body });
+  }
+}
+
+export class MemoryAlertsSent implements AlertSentRepository {
+  readonly rows = new Set<string>();
+  async sentOn(keys: readonly string[], date: string) {
+    return keys.filter((k) => this.rows.has(`${date}|${k}`));
+  }
+  async record(keys: readonly string[], date: string) {
+    for (const k of keys) this.rows.add(`${date}|${k}`);
+  }
+}
+
+/** Job runs are not part of an eval; produce() never records them. */
+export class NoJobRuns implements JobRunRepository {
+  private fail(): never {
+    throw new Error('job runs are not recorded in evals');
+  }
+  async start(): Promise<JobRun> {
+    return this.fail();
+  }
+  async finish(): Promise<JobRun> {
+    return this.fail();
+  }
+  async recent(): Promise<JobRun[]> {
+    return [];
+  }
+  async succeededSince(): Promise<boolean> {
+    return false;
   }
 }

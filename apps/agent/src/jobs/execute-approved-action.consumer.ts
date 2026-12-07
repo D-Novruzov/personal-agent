@@ -1,32 +1,37 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { AgentOptions, checkInit, loadSdk, PromptLoader } from '@agent/agent';
-import { ACTION_REPOSITORY } from '@agent/core';
-import type { ActionRepository, JobHandler } from '@agent/core';
+import { ACTION_REPOSITORY, JOB_RUN_REPOSITORY } from '@agent/core';
+import type { ActionRepository, JobRunRepository } from '@agent/core';
 import {
   executeApprovedActionPayloadSchema,
   sendEmailPayloadSchema,
   type ExecuteApprovedActionPayload,
 } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
+import { RecordedJob } from './recorded-job';
 
 /**
  * execute-approved-action -> query() (execute-action: send_email only).
  * The sendGuard hook allows the call only if it matches the APPROVED row
- * exactly; the status hooks mark the row SENT/FAILED.
+ * exactly; the status hooks mark the row SENT/FAILED. A failed send fails the
+ * job (never retried: retryLimit 0), so it is visible in job runs and reaches
+ * the job-failed dead letter.
  */
 @Injectable()
-export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApprovedActionPayload> {
+export class ExecuteApprovedActionConsumer extends RecordedJob<ExecuteApprovedActionPayload> {
   readonly name = JOB_NAMES.EXECUTE_APPROVED_ACTION;
-  private readonly logger = new Logger(ExecuteApprovedActionConsumer.name);
+  protected readonly schema = executeApprovedActionPayloadSchema;
   private readonly prompts = new PromptLoader();
 
   constructor(
     private readonly agentOptions: AgentOptions,
     @Inject(ACTION_REPOSITORY) private readonly actions: ActionRepository,
-  ) {}
+    @Inject(JOB_RUN_REPOSITORY) jobRuns: JobRunRepository,
+  ) {
+    super(jobRuns);
+  }
 
-  async handle(raw: ExecuteApprovedActionPayload): Promise<void> {
-    const { actionId } = executeApprovedActionPayloadSchema.parse(raw);
+  protected async process({ actionId }: ExecuteApprovedActionPayload): Promise<void> {
     const action = await this.actions.findById(actionId);
     if (!action || action.status !== 'APPROVED') {
       this.logger.warn(`skip ${actionId}: ${action ? action.status : 'not found'}`);
@@ -56,9 +61,12 @@ export class ExecuteApprovedActionConsumer implements JobHandler<ExecuteApproved
     // The hooks set SENT/FAILED. If no valid send happened, fail closed.
     const after = await this.actions.findById(actionId);
     if (after?.status === 'APPROVED') {
-      await this.actions.updateStatus(actionId, 'FAILED', {
-        error: failure ?? 'agent did not send the approved email',
-      });
+      const error = failure ?? 'agent did not send the approved email';
+      await this.actions.updateStatus(actionId, 'FAILED', { error });
+      throw new Error(`approved email ${actionId} not sent: ${error}`);
+    }
+    if (after?.status === 'FAILED') {
+      throw new Error(`approved email ${actionId} failed: ${after.error ?? 'unknown error'}`);
     }
   }
 }

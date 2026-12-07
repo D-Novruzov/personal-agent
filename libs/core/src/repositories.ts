@@ -42,6 +42,7 @@ export interface NewDeadline {
   source: DeadlineSource;
   account?: AccountKind | null;
   sourceMsgId?: string | null;
+  note?: string | null;
 }
 
 export interface DeadlineRepository {
@@ -70,7 +71,10 @@ export interface SettingsRepository {
   all(): Promise<Setting[]>;
 }
 
-/** Records lifecycle of scheduled jobs; used by {@link ScheduledJob}. */
+/**
+ * Lifecycle of jobs: the scheduler's ticks ({@link ScheduledJob}) and the
+ * agent's consumers (named after their queue) each record their own runs.
+ */
 export interface JobRunRepository {
   start(jobName: string): Promise<JobRun>;
   finish(
@@ -78,6 +82,21 @@ export interface JobRunRepository {
     status: Exclude<JobRunStatus, 'RUNNING'>,
     error?: string | null,
   ): Promise<JobRun>;
+  /** Most recent runs first. */
+  recent(limit: number): Promise<JobRun[]>;
+  /** Whether `jobName` has a SUCCEEDED run that started at or after `since`. */
+  succeededSince(jobName: string, since: Date): Promise<boolean>;
+}
+
+/**
+ * One notification per (alert key, local date): AlertSent rows. Keys come
+ * from `alertKey(kind, subject)`; `date` is "YYYY-MM-DD" in APP_TZ.
+ */
+export interface AlertSentRepository {
+  /** The subset of `keys` already recorded for `date`. */
+  sentOn(keys: readonly string[], date: string): Promise<string[]>;
+  /** Records the keys for `date`; already-recorded keys are ignored. */
+  record(keys: readonly string[], date: string): Promise<void>;
 }
 
 export interface TopicRepository {

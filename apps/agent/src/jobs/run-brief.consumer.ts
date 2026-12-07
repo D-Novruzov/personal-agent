@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   AgentOptions,
   briefOutputJsonSchema,
@@ -8,8 +8,11 @@ import {
   numberSetting,
   PromptLoader,
   observe,
+  prefetchMarket,
+  renderMarket,
   SETTING_KEYS,
   type BriefOutput,
+  type PrefetchOptions,
   type RunObserver,
 } from '@agent/agent';
 import {
@@ -17,6 +20,8 @@ import {
   DEADLINE_REPOSITORY,
   DEFAULT_DEADLINE_WARNING_HOURS,
   DEFAULT_DROP_ALERT_PCT,
+  JOB_RUN_REPOSITORY,
+  MARKET_DATA,
   SETTINGS_REPOSITORY,
   TOPIC_REPOSITORY,
   WATCHLIST_REPOSITORY,
@@ -24,7 +29,8 @@ import {
 import type {
   BriefRepository,
   DeadlineRepository,
-  JobHandler,
+  JobRunRepository,
+  MarketData,
   SettingsRepository,
   TopicRepository,
   WatchlistRepository,
@@ -32,17 +38,28 @@ import type {
 import { runBriefPayloadSchema, type RunBriefPayload } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
 import { renderDeadlines, renderTopics, renderWatchlist, skillsOf } from './context-blocks';
+import { RecordedJob } from './recorded-job';
+
+/** Options for produce(); diagnostics and dry runs (pnpm smoke, evals). */
+export interface ProduceOptions {
+  observer?: RunObserver;
+  /** Tools that are not read-only only describe what they would do. */
+  dryRun?: boolean;
+  /** Pre-fetch pacing (evals use 0). */
+  prefetch?: PrefetchOptions;
+}
 
 /**
  * run-brief -> query() (scheduled, morning-brief skill) over all enabled
  * topics. Topics are data (Strategy + Registry): a new row adds a section with
- * no code change. The agent decides which tools to call; the consumer only
- * assembles context, starts the run and stores the structured result.
+ * no code change. Quotes for the whole watchlist are pre-fetched in code and
+ * given to the agent in <market>, so it does not spend turns on them; the
+ * agent decides everything else and the consumer stores the structured result.
  */
 @Injectable()
-export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
+export class RunBriefConsumer extends RecordedJob<RunBriefPayload> {
   readonly name = JOB_NAMES.RUN_BRIEF;
-  private readonly logger = new Logger(RunBriefConsumer.name);
+  protected readonly schema = runBriefPayloadSchema;
   private readonly prompts = new PromptLoader();
 
   constructor(
@@ -52,10 +69,14 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
     @Inject(DEADLINE_REPOSITORY) private readonly deadlines: DeadlineRepository,
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(BRIEF_REPOSITORY) private readonly briefs: BriefRepository,
-  ) {}
+    @Inject(MARKET_DATA) private readonly market: MarketData,
+    @Inject(JOB_RUN_REPOSITORY) jobRuns: JobRunRepository,
+  ) {
+    super(jobRuns);
+  }
 
-  async handle(raw: RunBriefPayload): Promise<void> {
-    const brief = await this.produce(raw);
+  protected async process(payload: RunBriefPayload): Promise<void> {
+    const brief = await this.produce(payload);
     if (!brief) return;
     await this.briefs.save(brief.markdown);
     this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
@@ -63,9 +84,9 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
 
   /**
    * The agent run for the enabled topics, without saving. Returns null when no
-   * topic is enabled. `observer` is for diagnostics (pnpm smoke) only.
+   * topic is enabled.
    */
-  async produce(raw: RunBriefPayload, observer?: RunObserver): Promise<BriefOutput | null> {
+  async produce(raw: RunBriefPayload, opts: ProduceOptions = {}): Promise<BriefOutput | null> {
     const payload = runBriefPayloadSchema.parse(raw);
     const topics = await this.topics.listEnabled();
     if (topics.length === 0) {
@@ -82,6 +103,7 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
         DEFAULT_DEADLINE_WARNING_HOURS,
       ),
     ]);
+    const market = await prefetchMarket(this.market, items, defaultPct, opts.prefetch);
 
     const { query } = await loadSdk();
     const options = observe(
@@ -89,21 +111,24 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
         skills: ['morning-brief', ...new Set(topics.flatMap(skillsOf))],
         allowedTools: [...new Set(topics.flatMap((t) => t.allowedTools))],
         outputSchema: briefOutputJsonSchema,
+        dryRun: opts.dryRun,
       }),
-      observer,
+      opts.observer,
     );
     const prompt = this.prompts.render('run-brief.task.md', {
       date: payload.requestedAt.slice(0, 10),
       topics: renderTopics(topics),
       watchlist: renderWatchlist(items, defaultPct),
+      market: renderMarket(market),
       deadlines: renderDeadlines(open),
       warningHours: String(warningHours),
     });
 
     for await (const message of query({ prompt, options })) {
-      observer?.onMessage?.(message);
+      opts.observer?.onMessage?.(message);
       checkInit(message, options);
       if (message.type !== 'result') continue;
+      this.logger.log(`brief run: ${message.subtype}, ${message.num_turns} turns`);
       // Throwing here (before query() itself throws) lets pg-boss record the failure.
       if (message.subtype !== 'success' || message.is_error) {
         throw new Error(`brief run failed: ${message.subtype}`);

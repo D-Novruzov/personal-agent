@@ -16,6 +16,7 @@ function toDto(deadline: DomainDeadline): Deadline {
     dueAt: deadline.dueAt.toISOString(),
     account: deadline.account,
     status: deadline.status === 'OPEN' ? 'UPCOMING' : deadline.status,
+    note: deadline.note,
   });
 }
 

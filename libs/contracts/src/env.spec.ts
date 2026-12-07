@@ -48,17 +48,31 @@ describe('schedulerEnvSchema', () => {
   const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
 
   it('defaults to Asia/Tbilisi, 07:30 brief and 21:00 daily alerts', () => {
-    expect(validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: '' })).toEqual({
+    expect(validateEnv(schedulerEnvSchema, { ...base, APP_TZ: '' })).toEqual({
       ...base,
-      SCHEDULER_TZ: 'Asia/Tbilisi',
+      APP_TZ: 'Asia/Tbilisi',
       MORNING_BRIEF_CRON: '30 7 * * *',
       DAILY_ALERTS_CRON: '0 21 * * *',
     });
   });
 
-  it('rejects an unknown time zone', () => {
-    expect(() => validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: 'Mars/Base' })).toThrow(
-      /SCHEDULER_TZ/,
+  it('reads the old SCHEDULER_TZ name when APP_TZ is unset; APP_TZ wins', () => {
+    expect(validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: 'Europe/Berlin' }).APP_TZ).toBe(
+      'Europe/Berlin',
     );
+    expect(
+      validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: 'Europe/Berlin', APP_TZ: 'UTC' })
+        .APP_TZ,
+    ).toBe('UTC');
+  });
+
+  it('rejects an unknown time zone', () => {
+    expect(() => validateEnv(schedulerEnvSchema, { ...base, APP_TZ: 'Mars/Base' })).toThrow(
+      /APP_TZ/,
+    );
+  });
+
+  it('the agent resolves the same APP_TZ', () => {
+    expect(validateEnv(agentEnvSchema, fullAgentEnv).APP_TZ).toBe('Asia/Tbilisi');
   });
 });

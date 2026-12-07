@@ -40,6 +40,14 @@ export function BriefScreen() {
         </div>
       </div>
 
+      {runBrief.data && (
+        <p role="status" className="mb-3 text-sm text-slate-500 dark:text-slate-400">
+          {runBrief.data.status === 'queued'
+            ? 'Brief queued. It appears here when the run finishes (about a minute).'
+            : 'A brief is already running; it appears here when it finishes.'}
+        </p>
+      )}
+
       {isLoading && <p className="text-sm text-slate-400">Loading brief…</p>}
 
       {brief && (
