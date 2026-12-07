@@ -16,7 +16,11 @@ export type PgBossLike = Pick<
   | 'work'
   | 'createQueue'
   | 'updateQueue'
+  | 'getDb'
 >;
+
+/** pg-boss's default schema; this adapter never changes it. */
+const PGBOSS_SCHEMA = 'pgboss';
 
 export interface PgBossQueueOptions {
   connectionString: string;
@@ -94,6 +98,22 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
 
   async unschedule(name: string): Promise<void> {
     await this.boss.unschedule(name);
+  }
+
+  /**
+   * Whether a job with this singleton key is still waiting, retrying or running
+   * (state created/retry/active). pg-boss 10 has no API for this, so it reads
+   * its job table directly.
+   */
+  async hasLiveJob(name: string, singletonKey: string): Promise<boolean> {
+    await this.ensureQueue(name);
+    const { rows } = await this.boss
+      .getDb()
+      .executeSql(
+        `SELECT 1 FROM ${PGBOSS_SCHEMA}.job WHERE name = $1 AND singleton_key = $2 AND state < 'completed' LIMIT 1`,
+        [name, singletonKey],
+      );
+    return rows.length > 0;
   }
 
   /** Register a consumer for a job name. */

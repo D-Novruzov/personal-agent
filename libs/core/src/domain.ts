@@ -20,7 +20,19 @@ export interface Deadline {
 }
 
 export type ActionType = 'SEND_EMAIL';
-export type ActionStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'SENT' | 'FAILED';
+/**
+ * PENDING -> APPROVED (user) -> SENDING (sendGuard claim, atomic) -> SENT | FAILED.
+ * UNKNOWN: the send was claimed but its outcome was never recorded (check the Sent folder).
+ * Nothing moves an action back; a send is never retried automatically.
+ */
+export type ActionStatus =
+  | 'PENDING'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'SENDING'
+  | 'SENT'
+  | 'FAILED'
+  | 'UNKNOWN';
 
 export interface Action<TPayload = unknown> {
   id: string;
@@ -29,8 +41,17 @@ export interface Action<TPayload = unknown> {
   payload: TPayload;
   status: ActionStatus;
   error: string | null;
+  /** Gmail message id once SENT. */
+  sentMessageId: string | null;
   createdAt: Date;
   decidedAt: Date | null;
+}
+
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  createdAt: Date;
 }
 
 export interface Setting<TValue = unknown> {

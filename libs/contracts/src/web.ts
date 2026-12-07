@@ -73,7 +73,15 @@ export const chatEventSchemas = {
 
 // ---- GET /api/actions , POST/PATCH/approve/reject --------------------------
 
-export const actionStatusSchema = z.enum(['PENDING', 'APPROVED', 'REJECTED', 'SENT', 'FAILED']);
+export const actionStatusSchema = z.enum([
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+  'SENDING',
+  'SENT',
+  'FAILED',
+  'UNKNOWN',
+]);
 export type ActionStatus = z.infer<typeof actionStatusSchema>;
 
 export const actionTypeSchema = z.enum(['SEND_EMAIL']);
@@ -99,6 +107,10 @@ export const actionSchema = z.object({
   payload: emailActionPayloadSchema,
   status: actionStatusSchema,
   createdAt: z.string().datetime(),
+  /** Why it FAILED / is UNKNOWN. */
+  error: z.string().nullable().optional(),
+  /** Gmail message id once SENT. */
+  sentMessageId: z.string().nullable().optional(),
 });
 export type Action = z.infer<typeof actionSchema>;
 
@@ -174,8 +186,23 @@ export const pushSubscriptionSchema = z.object({
 });
 export type PushSubscription = z.infer<typeof pushSubscriptionSchema>;
 
+/** DELETE /api/push/subscribe body. */
+export const pushUnsubscribeSchema = z.object({ endpoint: z.string().url() });
+export type PushUnsubscribe = z.infer<typeof pushUnsubscribeSchema>;
+
+/** GET /api/push/public-key: the VAPID public key (base64url) the browser subscribes with. */
+export const pushPublicKeySchema = z.object({ publicKey: z.string().min(1) });
+
+/** POST /api/push/test: what happened, e.g. "sent to 2 device(s)" / "no devices subscribed". */
+export const pushTestResponseSchema = z.object({
+  result: z.string(),
+  delivered: z.number().int(),
+  subscriptions: z.number().int(),
+});
+export type PushTestResponse = z.infer<typeof pushTestResponseSchema>;
+
 /** The `screen` a push notification deep-links to when tapped. */
-export const pushScreenSchema = z.enum(['brief', 'approvals', 'deadlines']);
+export const pushScreenSchema = z.enum(['dashboard', 'brief', 'approvals', 'deadlines']);
 export type PushScreen = z.infer<typeof pushScreenSchema>;
 
 export const okResponseSchema = z.object({ ok: z.boolean() });

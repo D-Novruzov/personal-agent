@@ -11,7 +11,7 @@ export interface SendGuardContext {
   mode: RunMode;
   /** The action this execute-action run was started for. */
   actionId?: string;
-  actions: Pick<ActionRepository, 'findById'>;
+  actions: Pick<ActionRepository, 'findById' | 'transition'>;
 }
 
 export type SendGuardDecision =
@@ -43,7 +43,7 @@ export function mismatchedFields(action: Action, args: unknown): string[] {
   return FIELDS.filter((f) => norm(f, a[f]) !== norm(f, expected[f]));
 }
 
-/** Pure decision logic behind the PreToolUse sendGuard hook. */
+/** Pure decision logic behind the PreToolUse sendGuard hook (reads, never writes). */
 export async function evaluateSendGuard(
   ctx: SendGuardContext,
   args: unknown,
@@ -74,9 +74,34 @@ export async function evaluateSendGuard(
 }
 
 /**
+ * The handler's own check in execute-action mode: the sendGuard hook must have
+ * claimed this action (status SENDING) and the arguments must still match it
+ * exactly. Anything else refuses the send.
+ */
+export async function verifyClaimedSend(
+  ctx: Omit<SendGuardContext, 'actions'> & { actions: Pick<ActionRepository, 'findById'> },
+  args: unknown,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  if (ctx.mode !== 'execute-action') return { ok: false, reason: 'not an execute-action run' };
+  if (!ctx.actionId) return { ok: false, reason: 'no approved action bound to this run' };
+  const action = await ctx.actions.findById(ctx.actionId);
+  if (!action) return { ok: false, reason: `action ${ctx.actionId} not found` };
+  if (action.status !== 'SENDING') {
+    return { ok: false, reason: `action is ${action.status}, not claimed by the sendGuard` };
+  }
+  const diff = mismatchedFields(action, args);
+  if (diff.length > 0) {
+    return { ok: false, reason: `arguments differ from the approved action: ${diff.join(', ')}` };
+  }
+  return { ok: true };
+}
+
+/**
  * PreToolUse hook (matcher mcp__agent__send_email, onFailure: 'block').
  *
- * - execute-action + exact match → permissionDecision 'allow'
+ * - execute-action + exact match → atomically claims the action
+ *   (APPROVED → SENDING), then permissionDecision 'allow'. If the claim loses
+ *   (another run got there first), 'deny': one approval, at most one send.
  * - any other execute-action call, any scheduled call → 'deny' + reason
  * - chat → no opinion: the call only drafts, and allowedTools approves it
  *
@@ -92,14 +117,26 @@ export function sendGuardHook(ctx: SendGuardContext): HookCallback {
     switch (decision.kind) {
       case 'allow-draft':
         return {};
-      case 'allow-send':
+      case 'allow-send': {
+        const claimed = await ctx.actions.transition(ctx.actionId!, 'APPROVED', 'SENDING');
+        if (!claimed) {
+          return {
+            hookSpecificOutput: {
+              hookEventName: 'PreToolUse',
+              permissionDecision: 'deny',
+              permissionDecisionReason: 'sendGuard: the action was already claimed by another run',
+            },
+          };
+        }
         return {
           hookSpecificOutput: {
             hookEventName: 'PreToolUse',
             permissionDecision: 'allow',
-            permissionDecisionReason: 'sendGuard: arguments match the APPROVED action exactly',
+            permissionDecisionReason:
+              'sendGuard: arguments match the APPROVED action exactly; claimed (SENDING)',
           },
         };
+      }
       case 'deny':
         return {
           hookSpecificOutput: {

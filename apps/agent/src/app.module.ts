@@ -12,6 +12,7 @@ import { ChatModule } from './chat/chat.module';
 import { validate } from './config/env';
 import { HealthController } from './health/health.controller';
 import { JobsModule } from './jobs/jobs.module';
+import { PushModule } from './push/push.module';
 import { DeadlinesModule } from './deadlines/deadlines.module';
 import { SettingsModule } from './settings/settings.module';
 import { WatchlistModule } from './watchlist/watchlist.module';
@@ -48,6 +49,7 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
     SettingsModule,
     WatchlistModule,
     JobsModule,
+    PushModule,
   ],
   controllers: [HealthController],
 })

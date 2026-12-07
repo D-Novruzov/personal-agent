@@ -8,6 +8,8 @@ import {
   deadlineSchema,
   healthResponseSchema,
   okResponseSchema,
+  pushPublicKeySchema,
+  pushTestResponseSchema,
   runBriefResponseSchema,
   settingsSchema,
   watchlistSchema,
@@ -27,6 +29,7 @@ import type {
   EmailActionPayload,
   HealthResponse,
   PushSubscriptionDto,
+  PushTestResponse,
   RunBriefResponse,
   Settings,
   WatchlistItem,
@@ -145,8 +148,16 @@ export class HttpApiClient implements ApiClient {
     return this.send('PATCH', `/deadlines/${id}`, deadlineSchema, { status });
   }
 
+  async getPushPublicKey(): Promise<string> {
+    return (await this.getJson('/push/public-key', pushPublicKeySchema)).publicKey;
+  }
+
   async subscribePush(subscription: PushSubscriptionDto): Promise<void> {
     await this.send('POST', '/push/subscribe', okResponseSchema, subscription);
+  }
+
+  testPush(): Promise<PushTestResponse> {
+    return this.send('POST', '/push/test', pushTestResponseSchema);
   }
 
   getHealth(): Promise<HealthResponse> {

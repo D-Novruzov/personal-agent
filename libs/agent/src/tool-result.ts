@@ -100,10 +100,10 @@ export function classifyError(err: unknown): ToolResult {
       next: 'Wait and retry once later in this run; if it fails again, skip this item and mention it.',
     });
   }
-  if (/not implemented/i.test(message)) {
-    return fail('upstream', message, {
+  if (err instanceof Error && err.name === 'SendingNotConfiguredError') {
+    return fail('auth', message, {
       retryable: false,
-      next: 'This data source is not available yet. Skip it and say so in one line.',
+      next: 'Do not retry. Tell the user sending from this account is not set up.',
     });
   }
   return fail('upstream', message, {

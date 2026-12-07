@@ -8,6 +8,12 @@ const required = (name: string) => z.string().min(1, `${name} is required`);
 /** Optional with a default; an empty value (`NAME=` in an env file) counts as unset. */
 const withDefault = <T extends z.ZodTypeAny>(schema: T, fallback: z.input<T>) =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.default(fallback));
+/** Optional; an empty value counts as unset. */
+const optional = <T extends z.ZodTypeAny>(schema: T) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+
+/** VAPID "subject" when VAPID_SUBJECT is unset (push services want a mailto: or https: contact). */
+export const DEFAULT_VAPID_SUBJECT = 'mailto:emzo@example.com';
 
 const isTimeZone = (tz: string) => {
   try {
@@ -69,8 +75,10 @@ export const agentEnvSchema = z
     GOOGLE_CLIENT_SECRET: required('GOOGLE_CLIENT_SECRET'),
     GMAIL_PERSONAL_READ_REFRESH_TOKEN: required('GMAIL_PERSONAL_READ_REFRESH_TOKEN'),
     GMAIL_UNIVERSITY_READ_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_READ_REFRESH_TOKEN'),
-    GMAIL_PERSONAL_SEND_REFRESH_TOKEN: required('GMAIL_PERSONAL_SEND_REFRESH_TOKEN'),
-    GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN'),
+    // Send grants are optional per account: without one, send_email for that
+    // account fails with "<account> sending not configured" (GET /api/health lists them).
+    GMAIL_PERSONAL_SEND_REFRESH_TOKEN: optional(z.string()),
+    GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: optional(z.string()),
     FINNHUB_API_KEY: required('FINNHUB_API_KEY'),
     // get_email body limit in characters (default 4000); longer bodies are cut and marked.
     GMAIL_BODY_MAX_CHARS: z.preprocess(
@@ -86,9 +94,13 @@ export const agentEnvSchema = z
     AGENT_MODEL_RESEARCHER: z.string().optional(),
     // The user's time zone ("today" for alert de-duplication); same value as the scheduler's.
     ...tzFields,
-    // Web push is not wired yet; optional until it is.
-    VAPID_PUBLIC_KEY: z.string().optional(),
-    VAPID_PRIVATE_KEY: z.string().optional(),
+    // Web push (notify_user). Generate once: pnpm -s push:keys >> .env.agent
+    VAPID_PUBLIC_KEY: required('VAPID_PUBLIC_KEY'),
+    VAPID_PRIVATE_KEY: required('VAPID_PRIVATE_KEY'),
+    VAPID_SUBJECT: withDefault(
+      z.string().regex(/^(mailto:|https:\/\/)/, 'VAPID_SUBJECT must start with mailto: or https://'),
+      DEFAULT_VAPID_SUBJECT,
+    ),
     // Auth is the Claude Code OAuth token only. An API key must never be set.
     ANTHROPIC_API_KEY: z
       .undefined({

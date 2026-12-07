@@ -62,6 +62,20 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
             />
           </label>
           <label className="block text-xs font-medium text-slate-500">
+            Cc (comma-separated, optional)
+            <input
+              className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
+              value={(draft.cc ?? []).join(', ')}
+              onChange={(e) => {
+                const cc = e.target.value
+                  .split(',')
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+                setDraft({ ...draft, cc: cc.length ? cc : undefined });
+              }}
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-500">
             Subject
             <input
               className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
@@ -85,9 +99,10 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
                   { onSuccess: () => setEditing(false) },
                 )
               }
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white dark:bg-white dark:text-slate-900"
+              disabled={update.isPending}
+              className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50 dark:bg-white dark:text-slate-900"
             >
-              Save
+              {update.isPending ? 'Saving…' : 'Save'}
             </button>
             <button
               onClick={() => {
@@ -99,6 +114,11 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
               Cancel
             </button>
           </div>
+          {update.error && (
+            <p role="alert" className="text-sm text-red-600">
+              {update.error instanceof Error ? update.error.message : 'Could not save the draft.'}
+            </p>
+          )}
         </div>
       ) : (
         <>

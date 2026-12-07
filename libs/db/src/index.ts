@@ -9,3 +9,4 @@ export * from './repositories/job-run.repository';
 export * from './repositories/topic.repository';
 export * from './repositories/brief.repository';
 export * from './repositories/alert-sent.repository';
+export * from './repositories/push-subscription.repository';

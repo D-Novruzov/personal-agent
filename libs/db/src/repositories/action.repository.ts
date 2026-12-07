@@ -9,9 +9,13 @@ type ActionRow = {
   payload: unknown;
   status: ActionStatus;
   error: string | null;
+  sentMessageId: string | null;
   createdAt: Date;
   decidedAt: Date | null;
 };
+
+/** Statuses that record a user decision (and so set decidedAt). */
+const DECISIONS: ReadonlySet<ActionStatus> = new Set(['APPROVED', 'REJECTED']);
 
 const toDomain = (row: ActionRow): Action => ({
   id: row.id,
@@ -20,6 +24,7 @@ const toDomain = (row: ActionRow): Action => ({
   payload: row.payload,
   status: row.status,
   error: row.error,
+  sentMessageId: row.sentMessageId,
   createdAt: row.createdAt,
   decidedAt: row.decidedAt,
 });
@@ -48,13 +53,14 @@ export class PrismaActionRepository implements ActionRepository {
   async updateStatus(
     id: string,
     status: ActionStatus,
-    opts?: { error?: string | null; decidedAt?: Date },
+    opts?: { error?: string | null; decidedAt?: Date; sentMessageId?: string | null },
   ): Promise<Action> {
     const row = await this.prisma.action.update({
       where: { id },
       data: {
         status,
         ...(opts && 'error' in opts ? { error: opts.error } : {}),
+        ...(opts && 'sentMessageId' in opts ? { sentMessageId: opts.sentMessageId } : {}),
         ...(opts?.decidedAt ? { decidedAt: opts.decidedAt } : {}),
       },
     });
@@ -65,7 +71,15 @@ export class PrismaActionRepository implements ActionRepository {
     // Conditional update = optimistic lock: only one caller can win.
     const { count } = await this.prisma.action.updateMany({
       where: { id, status: from },
-      data: { status: to, decidedAt: new Date() },
+      data: { status: to, ...(DECISIONS.has(to) ? { decidedAt: new Date() } : {}) },
+    });
+    return count === 1 ? this.findById(id) : null;
+  }
+
+  async updatePendingPayload(id: string, payload: unknown): Promise<Action | null> {
+    const { count } = await this.prisma.action.updateMany({
+      where: { id, status: 'PENDING' },
+      data: { payload: payload as never },
     });
     return count === 1 ? this.findById(id) : null;
   }

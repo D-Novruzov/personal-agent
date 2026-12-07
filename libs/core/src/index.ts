@@ -3,6 +3,7 @@
 export * from './accounts';
 export * from './domain';
 export * from './mail';
+export * from './notifier';
 export * from './market';
 export * from './google-tokens';
 export * from './repositories';

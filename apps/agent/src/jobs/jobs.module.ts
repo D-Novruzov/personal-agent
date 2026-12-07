@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AgentModule } from '@agent/agent';
+import { ApprovedActionSweep } from './approved-action-sweep';
 import { ExecuteApprovedActionConsumer } from './execute-approved-action.consumer';
 import { JobFailedConsumer } from './job-failed.consumer';
 import { JobsController } from './jobs.controller';
@@ -15,6 +16,7 @@ import { RunBriefConsumer } from './run-brief.consumer';
     RunAlertsConsumer,
     ExecuteApprovedActionConsumer,
     JobFailedConsumer,
+    ApprovedActionSweep,
     JobsService,
   ],
 })

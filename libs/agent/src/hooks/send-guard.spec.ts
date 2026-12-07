@@ -7,6 +7,7 @@ import {
   mismatchedFields,
   SEND_EMAIL_MATCHER,
   sendGuardHook,
+  verifyClaimedSend,
   type SendGuardContext,
 } from './send-guard';
 
@@ -20,7 +21,7 @@ const payload = {
 };
 const args = { account: 'UNIVERSITY', ...payload };
 
-function setup(status: 'APPROVED' | 'PENDING' | 'SENT' = 'APPROVED') {
+function setup(status: 'APPROVED' | 'PENDING' | 'SENDING' | 'SENT' = 'APPROVED') {
   const actions = new FakeActions();
   actions.seed({ id: ID, account: 'UNIVERSITY', payload, status });
   return actions;
@@ -86,7 +87,7 @@ describe('sendGuard decision', () => {
   });
 
   it('denies when the action is not APPROVED, missing or not bound', async () => {
-    for (const status of ['PENDING', 'SENT'] as const) {
+    for (const status of ['PENDING', 'SENDING', 'SENT'] as const) {
       const d = await evaluateSendGuard(
         { mode: 'execute-action', actionId: ID, actions: setup(status) },
         args,
@@ -122,9 +123,37 @@ describe('sendGuard PreToolUse hook', () => {
     expect(SEND_EMAIL_MATCHER).toBe('mcp__agent__send_email');
   });
 
-  it('exact match → permissionDecision "allow"', async () => {
-    const out = await callHook({ mode: 'execute-action', actionId: ID, actions: setup() }, args);
+  it('exact match → claims the action (APPROVED → SENDING), then "allow"', async () => {
+    const actions = setup();
+    const out = await callHook({ mode: 'execute-action', actionId: ID, actions }, args);
     expect(decision(out)).toMatchObject({ permissionDecision: 'allow' });
+    expect((await actions.findById(ID))!.status).toBe('SENDING');
+  });
+
+  it('a second call for the same approval is denied: at most one send', async () => {
+    const actions = setup();
+    await callHook({ mode: 'execute-action', actionId: ID, actions }, args);
+    const again = await callHook({ mode: 'execute-action', actionId: ID, actions }, args);
+    expect(decision(again)).toMatchObject({ permissionDecision: 'deny' });
+    expect((await actions.findById(ID))!.status).toBe('SENDING');
+  });
+
+  it('losing the claim race → "deny"', async () => {
+    const actions = setup();
+    // Another run claims it between the check and the claim.
+    const racing = {
+      findById: (id: string) => actions.findById(id),
+      transition: async () => null,
+    };
+    const out = await callHook({ mode: 'execute-action', actionId: ID, actions: racing }, args);
+    expect(decision(out)).toMatchObject({ permissionDecision: 'deny' });
+    expect(decision(out)!.permissionDecisionReason).toMatch(/already claimed/);
+  });
+
+  it('a mismatch never claims', async () => {
+    const actions = setup();
+    await callHook({ mode: 'execute-action', actionId: ID, actions }, { ...args, subject: 'x' });
+    expect((await actions.findById(ID))!.status).toBe('APPROVED');
   });
 
   it('mismatch → "deny" with a reason naming the field', async () => {
@@ -147,9 +176,31 @@ describe('sendGuard PreToolUse hook', () => {
   });
 
   it('crash → the callback throws (never allows), so onFailure: "block" blocks the send', async () => {
-    const broken = { findById: async () => Promise.reject(new Error('db down')) };
+    const broken = {
+      findById: async () => Promise.reject(new Error('db down')),
+      transition: async () => null,
+    };
     await expect(
       callHook({ mode: 'execute-action', actionId: ID, actions: broken }, args),
     ).rejects.toThrow('db down');
+  });
+});
+
+describe('verifyClaimedSend (the handler re-check)', () => {
+  it('needs the SENDING claim and an exact match', async () => {
+    const ctx = (status: 'APPROVED' | 'SENDING') => ({
+      mode: 'execute-action' as const,
+      actionId: ID,
+      actions: setup(status),
+    });
+    expect(await verifyClaimedSend(ctx('SENDING'), args)).toEqual({ ok: true });
+    expect(await verifyClaimedSend(ctx('APPROVED'), args)).toMatchObject({ ok: false });
+    expect(await verifyClaimedSend(ctx('SENDING'), { ...args, to: ['x@evil.example'] })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/to/),
+    });
+    expect(
+      await verifyClaimedSend({ ...ctx('SENDING'), mode: 'chat' }, args),
+    ).toMatchObject({ ok: false });
   });
 });

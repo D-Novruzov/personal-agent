@@ -9,6 +9,8 @@ export type TokenPurpose = 'read' | 'send';
  */
 export interface GoogleTokens {
   getAccessToken(account: AccountKind, purpose: TokenPurpose): Promise<string>;
+  /** Whether a refresh token is configured for this account + purpose (never says which value). */
+  isConfigured(account: AccountKind, purpose: TokenPurpose): boolean;
 }
 
 /**

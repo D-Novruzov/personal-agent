@@ -33,7 +33,7 @@ import {
   type WatchlistItem,
   type WatchlistRepository,
 } from '@agent/core';
-import type { Notifier } from '@agent/agent';
+import type { Notification, Notifier, NotifyResult } from '@agent/core';
 
 const DAY = 86_400_000;
 
@@ -144,6 +144,9 @@ export class FixtureMarketData implements MarketData {
 }
 
 export class NoSend implements MailSender {
+  canSend() {
+    return true;
+  }
   async send(): Promise<{ id: string }> {
     throw new Error('send_email is not available in evals');
   }
@@ -230,6 +233,7 @@ export class MemoryActions implements ActionRepository {
       ...a,
       status: 'PENDING',
       error: null,
+      sentMessageId: null,
       createdAt: new Date(),
       decidedAt: null,
     };
@@ -253,6 +257,12 @@ export class MemoryActions implements ActionRepository {
     row.status = to;
     return row;
   }
+  async updatePendingPayload(id: string, payload: unknown) {
+    const row = this.rows.find((a) => a.id === id);
+    if (!row || row.status !== 'PENDING') return null;
+    row.payload = payload;
+    return row;
+  }
 }
 
 export class MemoryBriefs implements BriefRepository {
@@ -273,12 +283,12 @@ export class MemoryTopics implements TopicRepository {
   }
 }
 
-/** Records notify_user calls; says truthfully that nothing reached a phone. */
+/** Records notify_user calls as if one device received them. */
 export class RecordingNotifier implements Notifier {
-  readonly channel = 'the eval recorder only (no push)';
   readonly sent: Array<{ title: string; body: string }> = [];
-  async notify(title: string, body: string) {
-    this.sent.push({ title, body });
+  async notify(n: Notification): Promise<NotifyResult> {
+    this.sent.push({ title: n.title, body: n.body });
+    return { delivered: 1, subscriptions: 1 };
   }
 }
 

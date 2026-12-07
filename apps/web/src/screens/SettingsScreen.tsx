@@ -7,7 +7,7 @@ import {
   useWatchlist,
 } from '../hooks/queries';
 import { useApiClient } from '../api';
-import { enablePush, type PushEnableResult } from '../lib/push';
+import { enablePush, pushFailureText, type PushEnableResult } from '../lib/push';
 import type { Settings } from '../api/types';
 
 export function SettingsScreen() {
@@ -25,6 +25,7 @@ export function SettingsScreen() {
   const [newTicker, setNewTicker] = useState('');
   const [newPct, setNewPct] = useState('');
   const [pushResult, setPushResult] = useState<PushEnableResult | null>(null);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
   if (!form) {
     if (settings.error) {
@@ -170,20 +171,34 @@ export function SettingsScreen() {
 
       <section>
         <h2 className="mb-2 font-medium">Notifications</h2>
-        <button
-          type="button"
-          onClick={async () => setPushResult(await enablePush(api))}
-          className="rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700"
-        >
-          Enable notifications
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={async () => setPushResult(await enablePush(api))}
+            className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700"
+          >
+            Enable notifications
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                setTestResult(`Test notification: ${(await api.testPush()).result}`);
+              } catch (err) {
+                setTestResult(err instanceof Error ? err.message : 'Test failed');
+              }
+            }}
+            className="min-h-11 rounded-lg border border-slate-300 px-4 py-2 text-sm dark:border-slate-700"
+          >
+            Send test notification
+          </button>
+        </div>
         {pushResult && (
           <p className="mt-2 text-sm text-slate-500">
-            {pushResult.ok
-              ? 'Notifications enabled ✓'
-              : `Could not enable: ${pushResult.reason}`}
+            {pushResult.ok ? 'Notifications enabled on this device ✓' : pushFailureText(pushResult)}
           </p>
         )}
+        {testResult && <p className="mt-2 text-sm text-slate-500">{testResult}</p>}
       </section>
     </div>
   );

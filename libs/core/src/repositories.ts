@@ -10,6 +10,7 @@ import type {
   JobRun,
   JobRunStatus,
   Setting,
+  PushSubscriptionRecord,
   Topic,
   WatchlistItem,
 } from './domain';
@@ -27,13 +28,24 @@ export interface ActionRepository {
   updateStatus(
     id: string,
     status: ActionStatus,
-    opts?: { error?: string | null; decidedAt?: Date },
+    opts?: { error?: string | null; decidedAt?: Date; sentMessageId?: string | null },
   ): Promise<Action>;
   /**
    * Atomically move an action from `from` to `to`. Returns null when the row
    * was not in `from` (e.g. a double-click on approve) — no change is made.
+   * Only user decisions (APPROVED, REJECTED) set `decidedAt`.
    */
   transition(id: string, from: ActionStatus, to: ActionStatus): Promise<Action | null>;
+  /** Replace the payload of a PENDING action. Null when it is not PENDING (or missing). */
+  updatePendingPayload(id: string, payload: unknown): Promise<Action | null>;
+}
+
+export interface PushSubscriptionRepository {
+  /** Insert or refresh the keys of a subscription (endpoint is unique). */
+  upsert(sub: Omit<PushSubscriptionRecord, 'createdAt'>): Promise<void>;
+  /** True when a row was removed. */
+  remove(endpoint: string): Promise<boolean>;
+  list(): Promise<PushSubscriptionRecord[]>;
 }
 
 export interface NewDeadline {

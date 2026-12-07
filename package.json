@@ -10,7 +10,7 @@
     "dev:agent": "TS_NODE_PROJECT=tsconfig.dev.json node --watch -r @swc-node/register apps/agent/src/main.ts",
     "dev:scheduler": "TS_NODE_PROJECT=tsconfig.dev.json node --watch -r @swc-node/register apps/scheduler/src/main.ts",
     "build": "tsc -b tsconfig.json",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-no-stubs.mjs",
     "format": "prettier --write .",
     "test": "vitest run",
     "db:generate": "pnpm --filter @agent/db exec prisma generate",
@@ -21,7 +21,10 @@
     "eval": "TS_NODE_PROJECT=tsconfig.dev.json node --env-file=.env.agent -r @swc-node/register evals/run.ts",
     "evals": "pnpm eval",
     "smoke": "TS_NODE_PROJECT=tsconfig.dev.json node --env-file=.env.agent -r @swc-node/register apps/agent/scripts/smoke.ts",
-    "typecheck:scripts": "tsc -p apps/agent/scripts && tsc -p evals"
+    "typecheck:scripts": "tsc -p apps/agent/scripts && tsc -p evals",
+    "push:keys": "node apps/agent/scripts/vapid-keys.cjs",
+    "e2e:send": "TS_NODE_PROJECT=tsconfig.dev.json node --env-file=.env.agent -r @swc-node/register apps/agent/scripts/e2e-send.ts",
+    "e2e:status": "TS_NODE_PROJECT=tsconfig.dev.json node -r @swc-node/register apps/agent/scripts/e2e-status.ts"
   },
   "devDependencies": {
     "@swc-node/register": "^1.12.1",

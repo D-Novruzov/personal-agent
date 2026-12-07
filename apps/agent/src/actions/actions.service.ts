@@ -9,6 +9,7 @@ import {
   type CreateActionRequest,
 } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
+import { executeJobOptions } from './execute-job';
 
 const toDto = (a: DomainAction): Action => ({
   id: a.id,
@@ -17,6 +18,8 @@ const toDto = (a: DomainAction): Action => ({
   payload: emailActionPayloadSchema.parse(a.payload),
   status: a.status,
   createdAt: a.createdAt.toISOString(),
+  error: a.error,
+  sentMessageId: a.sentMessageId,
 });
 
 /**
@@ -34,6 +37,25 @@ export class ActionsService {
     return (await this.actions.listByStatus(status)).map(toDto);
   }
 
+  async get(id: string): Promise<Action> {
+    const action = await this.actions.findById(id);
+    if (!action) throw new NotFoundException(`action ${id} not found`);
+    return toDto(action);
+  }
+
+  /**
+   * Edit a PENDING draft (to, cc, subject, body). Approval then fixes exactly
+   * this content: the sendGuard compares the send against the row as approved.
+   */
+  async updateDraft(id: string, payload: unknown): Promise<Action> {
+    const updated = await this.actions.updatePendingPayload(
+      id,
+      emailActionPayloadSchema.parse(payload),
+    );
+    if (!updated) throw await this.notPending(id);
+    return toDto(updated);
+  }
+
   async createDraft(input: CreateActionRequest): Promise<Action> {
     const parsed = createActionRequestSchema.parse(input);
     return toDto(
@@ -45,12 +67,20 @@ export class ActionsService {
     );
   }
 
-  /** PENDING -> APPROVED (atomic), then enqueue exactly one execute-approved-action job. */
+  /**
+   * PENDING -> APPROVED (atomic), then enqueue one execute-approved-action job
+   * (singletonKey action:<id>). If the enqueue is lost, the startup/hourly
+   * sweep re-enqueues APPROVED actions that have no live job.
+   */
   async approve(id: string): Promise<void> {
     const approved = await this.actions.transition(id, 'PENDING', 'APPROVED');
     if (!approved) throw await this.notPending(id);
     const payload = executeApprovedActionPayloadSchema.parse({ actionId: approved.id });
-    await this.queue.enqueue(JOB_NAMES.EXECUTE_APPROVED_ACTION, payload);
+    await this.queue.enqueue(
+      JOB_NAMES.EXECUTE_APPROVED_ACTION,
+      payload,
+      executeJobOptions(approved.id),
+    );
   }
 
   async reject(id: string): Promise<void> {

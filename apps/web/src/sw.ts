@@ -38,7 +38,7 @@ self.addEventListener('activate', (event) => {
 type PushPayload = {
   title?: string;
   body?: string;
-  screen?: 'brief' | 'approvals' | 'deadlines';
+  screen?: 'dashboard' | 'brief' | 'approvals' | 'deadlines';
 };
 
 self.addEventListener('push', (event) => {
@@ -55,15 +55,15 @@ self.addEventListener('push', (event) => {
       body: payload.body ?? '',
       icon: '/pwa-192x192.png',
       badge: '/pwa-192x192.png',
-      data: { screen: payload.screen ?? 'brief' },
+      data: { screen: payload.screen ?? 'dashboard' },
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const screen = (event.notification.data?.screen as string | undefined) ?? 'brief';
-  const targetPath = `/${screen}`;
+  const screen = (event.notification.data?.screen as string | undefined) ?? 'dashboard';
+  const targetPath = screen === 'dashboard' ? '/' : `/${screen}`;
 
   event.waitUntil(
     (async () => {

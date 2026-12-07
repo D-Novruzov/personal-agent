@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { alertKey, localDate, type AlertKind } from '@agent/core';
+import {
+  alertKey,
+  describeDelivery,
+  localDate,
+  type AlertKind,
+  type NotificationScreen,
+} from '@agent/core';
 import { accountSchema } from '@agent/contracts';
 import { truncate } from '../text';
 import { TOOL } from '../tool-names';
@@ -14,6 +20,13 @@ const ALERT_KINDS = [
   'job-failed',
   'other',
 ] as const satisfies readonly AlertKind[];
+/** Where tapping the notification opens: deadlines for deadline items, else the brief. */
+function screenFor(about: ReadonlyArray<{ kind: AlertKind }>): NotificationScreen {
+  if (about.some((a) => a.kind === 'deadline' || a.kind === 'overdue')) return 'deadlines';
+  if (about.some((a) => a.kind === 'drop')) return 'brief';
+  return 'dashboard';
+}
+
 const alertKindSchema = z
   .enum(ALERT_KINDS)
   .describe('drop (stock fall), deadline (due soon), overdue, job-failed, other');
@@ -240,7 +253,7 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
       'Do NOT use it for routine information (put that in the brief) or in chat (just answer).',
       'At most one notification per item per day: items already notified today are skipped, and if all of them were, nothing is sent.',
       'Input: a short title, one or two sentences, and `about` — every item the message covers (kind + subject: the ticker, or the deadline id).',
-      'Returns where the notification went, or that it was already sent today. Report it to the user exactly that way.',
+      'Returns how many devices it reached ("sent to N device(s)" or "no devices subscribed"), or that it was already sent today. Report it to the user exactly that way.',
     ].join('\n'),
     inputShape: {
       title: z.string().min(1).max(80).describe('Notification title, e.g. "AVGO -4.1%"'),
@@ -269,12 +282,16 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
         if (fresh.length === 0) {
           return ok(`Already notified today about ${keys.join(', ')}; nothing was sent this time.`);
         }
-        await deps.notifier.notify(title, body);
-        await deps.alertsSent.record(fresh, today);
+        const result = await deps.notifier.notify({ title, body, screen: screenFor(about) });
         const skipped = already.size
           ? ` Already notified earlier today: ${[...already].join(', ')}.`
           : '';
-        return ok(`Notification "${title}" recorded in ${deps.notifier.channel}.${skipped}`);
+        // Only a delivered notification counts as sent today; otherwise a later run may try again.
+        if (result.delivered === 0) {
+          return ok(`Notification "${title}" was not delivered: ${describeDelivery(result)}.${skipped}`);
+        }
+        await deps.alertsSent.record(fresh, today);
+        return ok(`Notification "${title}" ${describeDelivery(result)}.${skipped}`);
       }),
   };
 

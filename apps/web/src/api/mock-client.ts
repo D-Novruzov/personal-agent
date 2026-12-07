@@ -10,6 +10,7 @@ import type {
   EmailActionPayload,
   HealthResponse,
   PushSubscriptionDto,
+  PushTestResponse,
   RunBriefResponse,
   Settings,
   WatchlistItem,
@@ -215,13 +216,36 @@ export class MockApiClient implements ApiClient {
     return dl;
   }
 
+  private subscriptions = 0;
+
+  async getPushPublicKey(): Promise<string> {
+    return 'BMockPublicKey';
+  }
+
   async subscribePush(_subscription: PushSubscriptionDto): Promise<void> {
     await sleep(100);
-    // No-op in mock mode: pretend the subscription was stored.
+    this.subscriptions = 1;
+  }
+
+  async testPush(): Promise<PushTestResponse> {
+    const n = this.subscriptions;
+    return {
+      result: n ? `sent to ${n} device(s)` : 'no devices subscribed',
+      delivered: n,
+      subscriptions: n,
+    };
   }
 
   async getHealth(): Promise<HealthResponse> {
-    return { status: 'ok', db: 'up' };
+    return {
+      status: 'ok',
+      db: 'up',
+      accounts: {
+        PERSONAL: { read: true, send: true },
+        UNIVERSITY: { read: true, send: false },
+      },
+      push: { configured: true, subscriptions: this.subscriptions },
+    };
   }
 
   private mustFindAction(id: string): Action {

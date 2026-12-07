@@ -41,7 +41,14 @@ export class GoogleTokenService implements GoogleTokens {
     private readonly now: () => number = Date.now,
   ) {}
 
+  isConfigured(account: AccountKind, purpose: TokenPurpose): boolean {
+    return Boolean(this.config.refreshTokens[account][purpose]);
+  }
+
   async getAccessToken(account: AccountKind, purpose: TokenPurpose): Promise<string> {
+    if (!this.isConfigured(account, purpose)) {
+      throw new Error(`no Google ${purpose} grant configured for ${account}`);
+    }
     const key = `${account}:${purpose}`;
     const cached = this.cache.get(key);
     if (cached && cached.expiresAt - EXPIRY_SKEW_MS > this.now()) return cached.accessToken;

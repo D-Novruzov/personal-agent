@@ -28,6 +28,16 @@ class FakeBoss {
   async unschedule(name: string) {
     this.unscheduled.push(name);
   }
+  sql: Array<{ text: string; values: unknown[] }> = [];
+  liveKeys = new Set<string>();
+  getDb() {
+    return {
+      executeSql: async (text: string, values: unknown[]) => {
+        this.sql.push({ text, values });
+        return { rows: this.liveKeys.has(String(values[1])) ? [{ '?column?': 1 }] : [] };
+      },
+    };
+  }
 }
 
 const setup = () => {
@@ -129,5 +139,18 @@ describe('previousRun (cron in APP_TZ)', () => {
     expect(
       previousRun('30 7 * * *', 'Asia/Tbilisi', new Date('2026-12-08T03:30:00Z')).toISOString(),
     ).toBe('2026-12-08T03:30:00.000Z');
+  });
+});
+
+describe('hasLiveJob (re-enqueue sweep)', () => {
+  it('asks pg-boss for a created/retry/active job with the singleton key', async () => {
+    const { boss, queue } = setup();
+    boss.liveKeys.add('action:a1');
+    expect(await queue.hasLiveJob(JOB_NAMES.EXECUTE_APPROVED_ACTION, 'action:a1')).toBe(true);
+    expect(await queue.hasLiveJob(JOB_NAMES.EXECUTE_APPROVED_ACTION, 'action:a2')).toBe(false);
+    expect(boss.sql[0]!.text).toMatch(
+      /FROM pgboss\.job WHERE name = \$1 AND singleton_key = \$2 AND state < 'completed'/,
+    );
+    expect(boss.sql[0]!.values).toEqual([JOB_NAMES.EXECUTE_APPROVED_ACTION, 'action:a1']);
   });
 });

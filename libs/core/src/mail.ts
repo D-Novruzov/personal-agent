@@ -38,5 +38,7 @@ export interface MailReader {
  * against an APPROVED action row.
  */
 export interface MailSender {
+  /** False when no send grant is configured for the account. */
+  canSend(account: AccountKind): boolean;
   send(account: AccountKind, message: OutboundEmail): Promise<{ id: string }>;
 }

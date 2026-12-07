@@ -19,6 +19,7 @@ export type {
   UpdateDeadlineRequest,
   PushSubscription as PushSubscriptionDto,
   PushScreen,
+  PushTestResponse,
   HealthResponse,
 } from '@agent/contracts';
 

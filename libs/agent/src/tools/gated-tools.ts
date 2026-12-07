@@ -1,8 +1,9 @@
 import { sendEmailArgsShape } from '@agent/contracts';
-import { evaluateSendGuard } from '../hooks/send-guard';
+import type { AccountKind } from '@agent/core';
+import { verifyClaimedSend } from '../hooks/send-guard';
 import { TOOL } from '../tool-names';
 import type { ToolDefinition } from '../tool-registry';
-import { attempt, fail, ok } from '../tool-result';
+import { attempt, data, fail, ok, type ToolResult } from '../tool-result';
 import { withReauth, type ToolDeps } from './deps';
 
 /**
@@ -11,10 +12,19 @@ import { withReauth, type ToolDeps } from './deps';
  * - chat:           creates a PENDING action and returns "awaiting approval".
  *                   Approval happens only via POST /actions/:id/approve.
  * - execute-action: sends. The PreToolUse sendGuard already matched every
- *                   argument against the APPROVED row; the handler re-checks.
+ *                   argument against the APPROVED row and claimed it
+ *                   (SENDING); the handler re-checks both.
  * - scheduled:      disallowed; refuses if ever reached.
+ *
+ * An account without a send grant fails in both modes: no undeliverable draft.
  */
 export function gatedTools(deps: ToolDeps): ToolDefinition<any>[] {
+  const notConfigured = (account: AccountKind): ToolResult =>
+    fail('auth', `${account.toLowerCase()} sending not configured`, {
+      retryable: false,
+      next: `Do not retry. Tell the user sending from the ${account.toLowerCase()} account is not set up (no Gmail send grant), so nothing was drafted or sent.`,
+    });
+
   const sendEmail: ToolDefinition<typeof sendEmailArgsShape> = {
     name: TOOL.SEND_EMAIL,
     autonomy: 'gated',
@@ -29,6 +39,7 @@ export function gatedTools(deps: ToolDeps): ToolDefinition<any>[] {
     handler: (args, ctx) =>
       attempt(async () => {
         const { account, ...payload } = args;
+        if (!deps.sender.canSend(account)) return notConfigured(account);
 
         if (ctx.mode === 'chat') {
           const action = await deps.actions.create({ type: 'SEND_EMAIL', account, payload });
@@ -37,19 +48,15 @@ export function gatedTools(deps: ToolDeps): ToolDefinition<any>[] {
           );
         }
 
-        const decision = await evaluateSendGuard({ ...ctx, actions: deps.actions }, args);
-        if (decision.kind !== 'allow-send') {
-          return fail(
-            'validation',
-            `send refused: ${decision.kind === 'deny' ? decision.reason : 'not an execute-action run'}`,
-            {
-              retryable: false,
-              next: 'Stop. Do not retry with different arguments; report that the send was refused.',
-            },
-          );
+        const check = await verifyClaimedSend({ ...ctx, actions: deps.actions }, args);
+        if (!check.ok) {
+          return fail('validation', `send refused: ${check.reason}`, {
+            retryable: false,
+            next: 'Stop. Do not retry with different arguments; report that the send was refused.',
+          });
         }
         const sent = await withReauth(deps, () => deps.sender.send(account, payload));
-        return ok(`Sent (Gmail message ${sent.id}).`);
+        return data({ status: 'sent', gmailMessageId: sent.id, message: 'Sent.' });
       }),
   };
   return [sendEmail];

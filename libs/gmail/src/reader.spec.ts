@@ -30,6 +30,9 @@ class FakeTokens implements GoogleTokens {
     this.requested.push([account, purpose]);
     return 'test-access-token';
   }
+  isConfigured() {
+    return true;
+  }
 }
 
 describe('GmailRestMailReader.search', () => {

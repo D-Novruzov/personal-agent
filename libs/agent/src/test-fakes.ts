@@ -12,6 +12,7 @@ export class FakeActions implements ActionRepository {
       payload: {},
       status: 'APPROVED',
       error: null,
+      sentMessageId: null,
       createdAt: new Date(),
       decidedAt: new Date(),
       ...action,
@@ -29,11 +30,22 @@ export class FakeActions implements ActionRepository {
   async listByStatus(status: ActionStatus) {
     return [...this.rows.values()].filter((a) => a.status === status);
   }
-  async updateStatus(id: string, status: ActionStatus, opts?: { error?: string | null }) {
+  async updateStatus(
+    id: string,
+    status: ActionStatus,
+    opts?: { error?: string | null; sentMessageId?: string | null },
+  ) {
     const row = this.rows.get(id);
     if (!row) throw new Error('not found');
     row.status = status;
     if (opts && 'error' in opts) row.error = opts.error ?? null;
+    if (opts && 'sentMessageId' in opts) row.sentMessageId = opts.sentMessageId ?? null;
+    return row;
+  }
+  async updatePendingPayload(id: string, payload: unknown) {
+    const row = this.rows.get(id);
+    if (!row || row.status !== 'PENDING') return null;
+    row.payload = payload;
     return row;
   }
   async transition(id: string, from: ActionStatus, to: ActionStatus) {

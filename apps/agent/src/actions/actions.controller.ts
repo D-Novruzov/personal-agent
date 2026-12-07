@@ -6,12 +6,14 @@ import {
   HttpCode,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
 import {
   createActionRequestSchema,
   listActionsQuerySchema,
+  updateActionRequestSchema,
   type Action,
   type OkResponse,
 } from '@agent/contracts';
@@ -27,6 +29,24 @@ export class ActionsController {
     const parsed = listActionsQuerySchema.safeParse(query);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     return this.actions.list(parsed.data.status);
+  }
+
+  /** GET /api/actions/:id — status, Gmail message id once SENT, error if FAILED/UNKNOWN. */
+  @Get(':id')
+  async get(@Param('id', ParseUUIDPipe) id: string): Promise<Action> {
+    return this.actions.get(id);
+  }
+
+  /** PATCH /api/actions/:id — edit a PENDING draft (to, cc, subject, body); 409 otherwise. */
+  @Patch(':id')
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown): Promise<Action> {
+    const parsed = updateActionRequestSchema.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const { subject, body: text } = parsed.data.payload;
+    if (!subject.trim() || !text.trim()) {
+      throw new BadRequestException('subject and body must not be empty');
+    }
+    return this.actions.updateDraft(id, parsed.data.payload);
   }
 
   /** POST /api/actions — create a PENDING email draft; never sends. */

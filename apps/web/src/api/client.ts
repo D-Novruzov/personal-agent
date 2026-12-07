@@ -9,6 +9,7 @@ import type {
   EmailActionPayload,
   HealthResponse,
   PushSubscriptionDto,
+  PushTestResponse,
   RunBriefResponse,
   Settings,
   WatchlistItem,
@@ -50,7 +51,9 @@ export interface ApiClient {
   updateDeadline(id: string, status: DeadlineStatus): Promise<Deadline>;
 
   // Push
+  getPushPublicKey(): Promise<string>;
   subscribePush(subscription: PushSubscriptionDto): Promise<void>;
+  testPush(): Promise<PushTestResponse>;
 
   // Health
   getHealth(): Promise<HealthResponse>;

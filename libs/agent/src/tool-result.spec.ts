@@ -24,7 +24,13 @@ describe('tool results', () => {
     [new ReauthRequiredError('PERSONAL', 'read'), 'auth', 'no'],
     [Object.assign(new Error('Not Found'), { status: 404 }), 'not_found', 'no'],
     [Object.assign(new Error('Too Many Requests'), { status: 429 }), 'rate_limit', 'yes'],
-    [new Error('TODO: FinnhubMarketData.getQuote not implemented'), 'upstream', 'no'],
+    [
+      Object.assign(new Error('university sending not configured'), {
+        name: 'SendingNotConfiguredError',
+      }),
+      'auth',
+      'no',
+    ],
     [new Error('ECONNRESET'), 'upstream', 'yes'],
   ])('classifies %s as %s (retryable %s)', (err, category, retryable) => {
     const r = classifyError(err);

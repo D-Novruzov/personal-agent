@@ -12,6 +12,10 @@ import type { ZodType, ZodTypeDef } from 'zod';
  *   3. process() — the step subclasses implement
  *   4. record SUCCEEDED, or FAILED with the error and rethrow, so pg-boss
  *      applies the queue's retry policy and finally the dead letter (job-failed)
+ *
+ * process() may instead return `{ failed }`: a final failure the subclass has
+ * already handled (e.g. notified the user). It is recorded as FAILED but not
+ * thrown, so it is neither retried nor dead-lettered.
  */
 export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
   abstract readonly name: string;
@@ -33,8 +37,9 @@ export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
       return;
     }
     try {
-      await this.process(parsed.data, meta);
-      await this.jobRuns.finish(run.id, 'SUCCEEDED');
+      const outcome = await this.process(parsed.data, meta);
+      if (outcome?.failed) await this.jobRuns.finish(run.id, 'FAILED', outcome.failed.slice(0, 500));
+      else await this.jobRuns.finish(run.id, 'SUCCEEDED');
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
       await this.jobRuns.finish(run.id, 'FAILED', error.slice(0, 500));
@@ -42,5 +47,10 @@ export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
     }
   }
 
-  protected abstract process(payload: TPayload, meta?: JobMeta): Promise<void>;
+  protected abstract process(payload: TPayload, meta?: JobMeta): Promise<void | HandledFailure>;
+}
+
+/** A final failure the job already dealt with: recorded, not retried. */
+export interface HandledFailure {
+  failed: string;
 }

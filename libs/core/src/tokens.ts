@@ -19,5 +19,8 @@ export const JOB_RUN_REPOSITORY = Symbol('JobRunRepository');
 export const TOPIC_REPOSITORY = Symbol('TopicRepository');
 export const BRIEF_REPOSITORY = Symbol('BriefRepository');
 export const ALERT_SENT_REPOSITORY = Symbol('AlertSentRepository');
+export const PUSH_SUBSCRIPTION_REPOSITORY = Symbol('PushSubscriptionRepository');
+/** Where notify_user (and the send outcome) notifications go: web push. */
+export const NOTIFIER = Symbol('Notifier');
 /** Multi-provider: every ScheduledJob the scheduler registers (an array). */
 export const SCHEDULED_JOBS = Symbol('ScheduledJobs');

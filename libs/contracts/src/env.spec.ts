@@ -11,6 +11,8 @@ const fullAgentEnv = {
   GMAIL_PERSONAL_SEND_REFRESH_TOKEN: 'x',
   GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: 'x',
   FINNHUB_API_KEY: 'x',
+  VAPID_PUBLIC_KEY: 'x',
+  VAPID_PRIVATE_KEY: 'x',
 };
 
 describe('env validation', () => {
@@ -21,12 +23,26 @@ describe('env validation', () => {
     );
   });
 
-  it('agent fails fast on any missing credential', () => {
-    const { GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: _omit, ...partial } = fullAgentEnv;
-    expect(() => validateEnv(agentEnvSchema, partial)).toThrowError(
-      /GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN/,
-    );
+  it('agent fails fast on any missing required credential (VAPID keys included)', () => {
+    for (const name of ['GMAIL_UNIVERSITY_READ_REFRESH_TOKEN', 'VAPID_PRIVATE_KEY'] as const) {
+      const { [name]: _omit, ...partial } = fullAgentEnv;
+      expect(() => validateEnv(agentEnvSchema, partial)).toThrowError(new RegExp(name));
+    }
     expect(() => validateEnv(agentEnvSchema, fullAgentEnv)).not.toThrow();
+  });
+
+  it('send grants are optional per account; VAPID_SUBJECT has a default', () => {
+    const {
+      GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: _u,
+      GMAIL_PERSONAL_SEND_REFRESH_TOKEN: _p,
+      ...noSend
+    } = fullAgentEnv;
+    const env = validateEnv(agentEnvSchema, { ...noSend, GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: '' });
+    expect(env.GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN).toBeUndefined();
+    expect(env.VAPID_SUBJECT).toMatch(/^mailto:/);
+    expect(() =>
+      validateEnv(agentEnvSchema, { ...fullAgentEnv, VAPID_SUBJECT: 'me@example.com' }),
+    ).toThrowError(/VAPID_SUBJECT/);
   });
 
   it('agent rejects ANTHROPIC_API_KEY', () => {

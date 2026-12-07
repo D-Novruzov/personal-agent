@@ -6,11 +6,11 @@ import type {
   MailReader,
   MailSender,
   MarketData,
+  Notifier,
   SettingsRepository,
   WatchlistRepository,
 } from '@agent/core';
 import { isReauthRequired } from '@agent/core';
-import type { Notifier } from '../notifier';
 
 /** Ports the tool handlers need. Bound to adapters by the app via DI tokens. */
 export interface ToolDeps {
@@ -56,7 +56,11 @@ export async function withReauth<T>(
     return await fn();
   } catch (err) {
     if (isReauthRequired(err)) {
-      await deps.notifier.notify('Google re-authorisation needed', err.message);
+      await deps.notifier.notify({
+        title: 'Google re-authorisation needed',
+        body: err.message,
+        screen: 'dashboard',
+      });
     }
     throw err;
   }

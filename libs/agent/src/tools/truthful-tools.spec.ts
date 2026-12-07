@@ -55,8 +55,10 @@ function setup(overrides: Partial<ToolDeps> = {}) {
       },
     },
     notifier: {
-      channel: 'the server log only (push to the phone is not wired yet)',
-      notify: async (t: string) => void notified.push(t),
+      notify: async (n: { title: string }) => {
+        notified.push(n.title);
+        return { delivered: 2, subscriptions: 2 };
+      },
     },
     alertsSent: {
       sentOn: async (keys: readonly string[], date: string) =>
@@ -114,17 +116,33 @@ describe("search_emails leaves out the user's own sent mail by default", () => {
 });
 
 describe('notify_user says where the notification really went', () => {
-  it('does not claim a push was delivered', async () => {
+  const args = {
+    title: 'NVDA -7%',
+    body: 'Crossed 5%.',
+    about: [{ kind: 'drop', subject: 'NVDA' }],
+  };
+
+  it('reports the number of devices the push reached', async () => {
     const s = setup();
-    const r = await s.call(TOOL.NOTIFY_USER, {
-      title: 'NVDA -7%',
-      body: 'Crossed 5%.',
-      about: [{ kind: 'drop', subject: 'NVDA' }],
-    });
-    expect(text(r)).toBe(
-      'Notification "NVDA -7%" recorded in the server log only (push to the phone is not wired yet).',
-    );
+    const r = await s.call(TOOL.NOTIFY_USER, args);
+    expect(text(r)).toBe('Notification "NVDA -7%" sent to 2 device(s).');
     expect(s.notified).toEqual(['NVDA -7%']);
+  });
+
+  it('no subscribed device: says so, and does not count it as notified today', async () => {
+    const screens: unknown[] = [];
+    const s = setup({
+      notifier: {
+        notify: async (n: { screen?: string }) => {
+          screens.push(n.screen);
+          return { delivered: 0, subscriptions: 0 };
+        },
+      },
+    } as never);
+    const r = await s.call(TOOL.NOTIFY_USER, args);
+    expect(text(r)).toBe('Notification "NVDA -7%" was not delivered: no devices subscribed.');
+    expect(s.sent.size).toBe(0);
+    expect(screens).toEqual(['brief']);
   });
 });
 
@@ -156,7 +174,7 @@ describe('notify_user sends one notification per item per local day (AlertSent)'
         { kind: 'overdue', subject: 'd-1' },
       ],
     });
-    expect(text(r)).toMatch(/recorded in .*Already notified earlier today: drop:NVDA\./);
+    expect(text(r)).toMatch(/sent to 2 device\(s\)\. Already notified earlier today: drop:NVDA\./);
     expect(s.notified).toEqual(['NVDA -7%', 'Deadline']);
     expect(s.sent.size).toBe(2);
   });

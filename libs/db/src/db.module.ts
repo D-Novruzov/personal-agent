@@ -5,6 +5,7 @@ import {
   BRIEF_REPOSITORY,
   DEADLINE_REPOSITORY,
   JOB_RUN_REPOSITORY,
+  PUSH_SUBSCRIPTION_REPOSITORY,
   SETTINGS_REPOSITORY,
   TOPIC_REPOSITORY,
   WATCHLIST_REPOSITORY,
@@ -15,6 +16,7 @@ import { PrismaAlertSentRepository } from './repositories/alert-sent.repository'
 import { PrismaBriefRepository } from './repositories/brief.repository';
 import { PrismaDeadlineRepository } from './repositories/deadline.repository';
 import { PrismaJobRunRepository } from './repositories/job-run.repository';
+import { PrismaPushSubscriptionRepository } from './repositories/push-subscription.repository';
 import { PrismaSettingsRepository } from './repositories/settings.repository';
 import { PrismaTopicRepository } from './repositories/topic.repository';
 import { PrismaWatchlistRepository } from './repositories/watchlist.repository';
@@ -32,6 +34,7 @@ import { PrismaWatchlistRepository } from './repositories/watchlist.repository';
     { provide: TOPIC_REPOSITORY, useClass: PrismaTopicRepository },
     { provide: BRIEF_REPOSITORY, useClass: PrismaBriefRepository },
     { provide: ALERT_SENT_REPOSITORY, useClass: PrismaAlertSentRepository },
+    { provide: PUSH_SUBSCRIPTION_REPOSITORY, useClass: PrismaPushSubscriptionRepository },
   ],
   exports: [
     PrismaService,
@@ -43,6 +46,7 @@ import { PrismaWatchlistRepository } from './repositories/watchlist.repository';
     TOPIC_REPOSITORY,
     BRIEF_REPOSITORY,
     ALERT_SENT_REPOSITORY,
+    PUSH_SUBSCRIPTION_REPOSITORY,
   ],
 })
 export class DbModule {}

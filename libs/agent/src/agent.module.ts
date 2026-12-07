@@ -9,11 +9,11 @@ import {
   MAIL_READER,
   MAIL_SENDER,
   MARKET_DATA,
+  NOTIFIER,
   SETTINGS_REPOSITORY,
   WATCHLIST_REPOSITORY,
 } from '@agent/core';
 import type { ActionRepository, SettingsRepository } from '@agent/core';
-import { LogNotifier } from './notifier';
 import { AgentOptions, type AgentOptionsConfig, type Fact } from './agent-options';
 import type { ToolRegistry } from './tool-registry';
 import { createToolRegistry, MEMORY_PREFIX, type ToolDeps } from './tools';
@@ -22,7 +22,6 @@ export const TOOL_REGISTRY = Symbol('ToolRegistry');
 
 /** Model alias for scheduled runs and the researcher unless overridden (AGENT_MODEL_SCHEDULED / _RESEARCHER). */
 export const DEFAULT_SCHEDULED_MODEL = 'sonnet';
-export const NOTIFIER = Symbol('Notifier');
 
 /** Remembered facts (remember tool) for the per-run <facts> block. */
 export async function loadFacts(settings: SettingsRepository): Promise<Fact[]> {
@@ -59,11 +58,11 @@ export function agentConfigFromEnv(
 
 /**
  * Wires the agent core. Expects the app to provide (globally) adapters for
- * MAIL_READER, MAIL_SENDER, MARKET_DATA and the repository tokens (incl. ALERT_SENT_REPOSITORY).
+ * MAIL_READER, MAIL_SENDER, MARKET_DATA, NOTIFIER and the repository tokens
+ * (incl. ALERT_SENT_REPOSITORY).
  */
 @Module({
   providers: [
-    { provide: NOTIFIER, useClass: LogNotifier },
     {
       provide: TOOL_REGISTRY,
       inject: [
@@ -116,6 +115,6 @@ export function agentConfigFromEnv(
       ) => new AgentOptions(registry, actions, agentConfigFromEnv(process.env, settings)),
     },
   ],
-  exports: [AgentOptions, TOOL_REGISTRY, NOTIFIER],
+  exports: [AgentOptions, TOOL_REGISTRY],
 })
 export class AgentModule {}
