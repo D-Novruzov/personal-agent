@@ -73,15 +73,16 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 
 ## Skills — [skills]
 
-| Convention                                                                                            | File                                     |
-| ----------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| Standard layout: `.claude/skills/<name>/SKILL.md` inside the agent home                               | `apps/agent/agent-home/.claude/skills/*` |
-| `cwd` = agent home, `settingSources: ['project']` (never `'user'`: nothing from `~/.claude` leaks in) | `agent-options.ts`                       |
-| `skills` option per mode: chat = all five; scheduled = what the run needs; execute-action = `[]`      | `run-profiles.ts`, `agent-options.ts`    |
-| `Skill` must be in an explicit `tools` list for skills to be invocable                                | `BUILTIN_TOOLS`                          |
-| Frontmatter `name` + a specific `description` (what triggers it)                                      | each `SKILL.md`                          |
-| Confirm skills loaded from the `system`/`init` message's `skills` array                               | `checkInit()` (`agent-options.ts`)       |
-| Docker image ships the agent home (`AGENT_HOME=/app/agent-home`)                                      | `docker/agent.Dockerfile`                |
+| Convention                                                                                                                                                                                                       | File                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| Standard layout: `.claude/skills/<name>/SKILL.md` inside the agent home                                                                                                                                          | `apps/agent/agent-home/.claude/skills/*`                                 |
+| `cwd` = agent home, `settingSources: ['project']` (never `'user'`: nothing from `~/.claude` leaks in)                                                                                                            | `agent-options.ts`                                                       |
+| `skills` option is always an explicit list (never omitted = "all"): chat = our five; scheduled = the run's subset of brief/triage/deadline/stock; execute-action = `[]`; researcher `AgentDefinition.skills: []` | `run-profiles.ts` (`SKILLS`), `agent-options.ts`, `agents/researcher.ts` |
+| `skillGuard` PreToolUse hook on `Skill` (`onFailure: 'block'`) denies any skill outside the run's list — bundled ones (`code-review`, …) included                                                                | `hooks/skill-guard.ts`                                                   |
+| `Skill` must be in an explicit `tools` list for skills to be invocable                                                                                                                                           | `BUILTIN_TOOLS`                                                          |
+| Frontmatter `name` + a specific `description` (what triggers it)                                                                                                                                                 | each `SKILL.md`                                                          |
+| Confirm skills loaded from the `system`/`init` message's `skills` array                                                                                                                                          | `checkInit()` (`agent-options.ts`)                                       |
+| Docker image ships the agent home (`AGENT_HOME=/app/agent-home`)                                                                                                                                                 | `docker/agent.Dockerfile`                                                |
 
 ## Subagents — [subagents]
 
@@ -148,6 +149,13 @@ with diagnostic hooks attached (`observe()` only appends hooks). Findings, now r
   40 chars and the model saw exactly the cut text with the `…[truncated N chars]` marker. The
   pruner now handles strings and serialises anything else as a safety net; the `{ content }` /
   `{ structuredContent }` branches were removed.
+- **Bundled skills still show up in `system/init`.** Claude Code discovers its bundled skills
+  (`code-review`, `simplify`, `debug`, …) on every run and lists them in the init message's `skills`
+  array (25 entries here), whatever the `skills` option says. Per the SDK types, the option only
+  controls which skills are loaded into the system prompt ("omit to load every discovered skill").
+  So every mode passes an explicit list, and the `skillGuard` PreToolUse hook denies invoking anything
+  outside it. The init log prints both: `skills enabled=[…] (discovered 25, incl. bundled; others are
+denied by skillGuard)`.
 - **Skills load.** All five project skills appear in `system/init` in chat and scheduled runs,
   next to Claude Code's bundled skills (the init list always includes those; the `skills` option
   limits what the model may invoke). The scheduled brief invoked `Skill(morning-brief)` itself.
@@ -156,5 +164,12 @@ with diagnostic hooks attached (`observe()` only appends hooks). Findings, now r
   ticker). Mapping that to `auth` made the agent ask the user to re-authorise, so the Finnhub
   adapter maps 403 to a non-retryable `upstream` error that names the symbol. Gmail keeps 401/403 →
   `auth`.
+- **Models (2026-12-07 run).** Scheduled runs request `sonnet` and init reports
+  `claude-sonnet-5-5`; chat and execute-action use the SDK default (init reports `claude-opus-5-5`);
+  the researcher is `sonnet`. The init log prints `model=<used> (requested <alias or SDK default>)`.
+- **Watchlist on the Finnhub free plan (2026-12-07).** All 15 seeded tickers — AAPL, MSFT, GOOGL,
+  AMZN, META, NVDA, AMD, AVGO, TSM, MU, INTC, ASML, QCOM and the ETFs SPY and SMH — return quotes;
+  none is plan-restricted. Should one start returning 403, `get_quote` reports it as
+  `available: false` with a reason instead of an error, and `pnpm smoke` lists it.
 - Still not exercised live: `send_email` (the sender is a stub), so the SENT path of the status
   hook is verified by the same `PostToolUse` behaviour as the other tools, not by a real send.

@@ -17,6 +17,9 @@ import type { ToolRegistry } from './tool-registry';
 import { createToolRegistry, MEMORY_PREFIX, type ToolDeps } from './tools';
 
 export const TOOL_REGISTRY = Symbol('ToolRegistry');
+
+/** Model alias for scheduled runs and the researcher unless overridden (AGENT_MODEL_SCHEDULED / _RESEARCHER). */
+export const DEFAULT_SCHEDULED_MODEL = 'sonnet';
 export const NOTIFIER = Symbol('Notifier');
 
 /** Remembered facts (remember tool) for the per-run <facts> block. */
@@ -39,9 +42,10 @@ export function agentConfigFromEnv(
     agentHome: get('AGENT_HOME') ?? resolve(process.cwd(), 'apps', 'agent', 'agent-home'),
     models: {
       chat: get('AGENT_MODEL_CHAT') ?? get('AGENT_MODEL'),
-      scheduled: get('AGENT_MODEL_SCHEDULED') ?? get('AGENT_MODEL'),
+      // Scheduled runs (brief, alerts) and the researcher default to Sonnet.
+      scheduled: get('AGENT_MODEL_SCHEDULED') ?? DEFAULT_SCHEDULED_MODEL,
       'execute-action': get('AGENT_MODEL_EXECUTE_ACTION') ?? get('AGENT_MODEL'),
-      researcher: get('AGENT_MODEL_RESEARCHER'),
+      researcher: get('AGENT_MODEL_RESEARCHER') ?? DEFAULT_SCHEDULED_MODEL,
     },
     facts: () => loadFacts(settings),
   };

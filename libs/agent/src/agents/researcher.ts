@@ -24,6 +24,8 @@ export function researcherAgent(prompts: PromptLoader, model?: string): AgentDef
       'Research one question that needs several lookups or the web (news behind a price move, background on a sender or a topic). Give it the full question and all context it needs; it returns at most 8 sourced bullet points.',
     prompt: prompts.load('researcher.agent.md'),
     tools: [...RESEARCHER_TOOLS],
+    // Explicit: no skills for the subagent (it has no Skill tool either).
+    skills: [],
     model: model ?? 'inherit',
     maxTurns: 12,
   };

@@ -19,7 +19,7 @@ export const renderTopics = (topics: Topic[]): string =>
 
 export const renderWatchlist = (items: WatchlistItem[], defaultPct: number): string =>
   items.length
-    ? items.map((i) => `- ${i.ticker} (alert at -${i.dropAlertPct ?? defaultPct}%)`).join('\n')
+    ? items.map((i) => `- ${i.ticker} (drop threshold ${i.dropAlertPct ?? defaultPct}%)`).join('\n')
     : '- (empty)';
 
 export const renderDeadlines = (deadlines: Pick<Deadline, 'title' | 'dueAt'>[]): string =>

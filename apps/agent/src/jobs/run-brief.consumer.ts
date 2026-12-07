@@ -15,6 +15,7 @@ import {
 import {
   BRIEF_REPOSITORY,
   DEADLINE_REPOSITORY,
+  DEFAULT_DEADLINE_WARNING_HOURS,
   DEFAULT_DROP_ALERT_PCT,
   SETTINGS_REPOSITORY,
   TOPIC_REPOSITORY,
@@ -71,10 +72,15 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
       this.logger.warn('no enabled topics; skipping brief');
       return null;
     }
-    const [items, open, defaultPct] = await Promise.all([
+    const [items, open, defaultPct, warningHours] = await Promise.all([
       this.watchlist.list(),
       this.deadlines.listOpen(),
       numberSetting(this.settings, SETTING_KEYS.alertDropPctDefault, DEFAULT_DROP_ALERT_PCT),
+      numberSetting(
+        this.settings,
+        SETTING_KEYS.deadlineWarningHours,
+        DEFAULT_DEADLINE_WARNING_HOURS,
+      ),
     ]);
 
     const { query } = await loadSdk();
@@ -91,6 +97,7 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
       topics: renderTopics(topics),
       watchlist: renderWatchlist(items, defaultPct),
       deadlines: renderDeadlines(open),
+      warningHours: String(warningHours),
     });
 
     for await (const message of query({ prompt, options })) {

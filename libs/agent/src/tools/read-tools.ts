@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DEFAULT_DROP_ALERT_PCT, DropAlertRule } from '@agent/core';
+import { DEFAULT_DROP_ALERT_PCT, DropAlertRule, isUpstreamError } from '@agent/core';
 import { accountSchema } from '@agent/contracts';
 import { LIMITS, squash, truncate } from '../text';
 import { TOOL } from '../tool-names';
@@ -8,6 +8,30 @@ import { attempt, data, fail } from '../tool-result';
 import { numberSetting, SETTING_KEYS, withReauth, type ToolDeps } from './deps';
 
 const DAY = 86_400_000;
+
+/** Appended to search queries unless includeSent: the user's own mail is not an inbox item. */
+export const EXCLUDE_SENT = '-in:sent -from:me';
+
+/** Facts about a move, phrased so nothing suggests an alert or notification happened. */
+export function quoteSummary(q: {
+  symbol: string;
+  price: number;
+  change: number;
+  changePct: number;
+  previousClose: number;
+  thresholdPct: number;
+  crosses: boolean;
+}): string {
+  const dir = q.changePct < 0 ? 'down' : q.changePct > 0 ? 'up' : 'flat';
+  const move =
+    dir === 'flat'
+      ? 'unchanged'
+      : `${dir} ${Math.abs(q.changePct).toFixed(2)}% (${q.change > 0 ? '+' : ''}${q.change.toFixed(2)})`;
+  const threshold = q.crosses
+    ? `crosses the ${q.thresholdPct}% drop threshold`
+    : `within the ${q.thresholdPct}% drop threshold`;
+  return `${q.symbol} ${q.price} — ${move} vs previous close ${q.previousClose}; ${threshold}. Price check only: no alert or notification has been sent.`;
+}
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 
 const account = accountSchema.describe('Mailbox: PERSONAL (private) or UNIVERSITY (studies)');
@@ -23,6 +47,7 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
     account: typeof account;
     query: z.ZodString;
     max: z.ZodOptional<z.ZodNumber>;
+    includeSent: z.ZodOptional<z.ZodBoolean>;
   }> = {
     name: TOOL.SEARCH_EMAILS,
     autonomy: 'read',
@@ -30,7 +55,8 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
       'Search one mailbox and list matching messages (metadata + a short snippet, never full bodies).',
       'Use it to find emails: unread mail, mail from a sender, mail about a topic or in a date range.',
       'Do NOT use it to read an email — call get_email with an id from these results.',
-      'Input: account, a Gmail query (e.g. "is:unread newer_than:1d", "from:lindqvist subject:report"), optional max.',
+      'By default the user\'s own sent messages are excluded (the tool appends "-in:sent -from:me"): they are not inbox items. Set includeSent only when the user asks about mail they sent.',
+      'Input: account, a Gmail query (e.g. "is:unread newer_than:1d", "from:lindqvist subject:report"), optional max, optional includeSent.',
       'Returns { messages: [{ id, threadId, date, from, subject, snippet }] }, newest first.',
     ].join('\n'),
     inputShape: {
@@ -46,10 +72,17 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
         .max(10)
         .optional()
         .describe('How many messages to return (default 10, max 10)'),
+      includeSent: z
+        .boolean()
+        .optional()
+        .describe(
+          'Include the user\'s own sent messages (default false). Only for "what did I send…"',
+        ),
     },
-    handler: ({ account, query, max }) =>
+    handler: ({ account, query, max, includeSent }) =>
       attempt(async () => {
-        const found = await withReauth(deps, () => deps.mail.search(account, query, max ?? 10));
+        const q = includeSent ? query : `${query} ${EXCLUDE_SENT}`;
+        const found = await withReauth(deps, () => deps.mail.search(account, q, max ?? 10));
         return data({
           messages: found.slice(0, 10).map((m) => ({
             id: m.id,
@@ -98,32 +131,56 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
     name: TOOL.GET_QUOTE,
     autonomy: 'read',
     description: [
-      "Latest price of one ticker, today's % change, and whether the user's drop alert fired.",
+      "Latest price of one ticker, today's change, and whether the fall crosses the user's drop threshold.",
+      'It reports facts only: calling it never sends an alert or notification (only notify_user does).',
       'Use it for "how is X doing", for watchlist checks and for alert runs.',
       'Do NOT use it for news or reasons behind a move (get_company_news) or for earnings dates (get_earnings).',
       'Input: a ticker symbol.',
-      'Returns { symbol, price, change, changePct, previousClose, dropAlertThresholdPct, dropAlert, onWatchlist }. dropAlert is true when the fall reaches the per-ticker threshold (or the default).',
+      'Returns { symbol, available, price, change, changePct, previousClose, dropThresholdPct, crossesDropThreshold, onWatchlist, summary }. crossesDropThreshold is true when the fall reaches the per-ticker threshold (or the default). available is false (with a reason, no price) when the market-data plan does not cover the symbol.',
     ].join('\n'),
     inputShape: { symbol },
     handler: ({ symbol }) =>
       attempt(async () => {
         const ticker = symbol.toUpperCase();
         const [quote, items, defaultPct] = await Promise.all([
-          deps.market.getQuote(ticker),
+          deps.market.getQuote(ticker).catch((err: unknown) => {
+            // Plan-restricted symbols (Finnhub 403) are a fact to report, not a failed run.
+            if (isUpstreamError(err) && err.status === 403) return null;
+            throw err;
+          }),
           deps.watchlist.list(),
           numberSetting(deps.settings, SETTING_KEYS.alertDropPctDefault, DEFAULT_DROP_ALERT_PCT),
         ]);
         const item = items.find((i) => i.ticker === ticker);
+        if (!quote) {
+          return data({
+            symbol: ticker,
+            available: false,
+            onWatchlist: Boolean(item),
+            reason: `No price for ${ticker}: the market-data plan (Finnhub free) does not cover this symbol. Say it is unavailable; do not guess a price.`,
+          });
+        }
         const rule = DropAlertRule.forItem(item ?? { dropAlertPct: null }, defaultPct);
-        return data({
+        const fields = {
           symbol: ticker,
           price: quote.current,
           change: Number(quote.change.toFixed(2)),
-          previousClose: quote.previousClose,
           changePct: Number(quote.changePct.toFixed(2)),
-          dropAlertThresholdPct: rule.thresholdPct,
-          dropAlert: rule.isSatisfiedBy(quote),
+          previousClose: quote.previousClose,
+          thresholdPct: rule.thresholdPct,
+          crosses: rule.isSatisfiedBy(quote),
+        };
+        return data({
+          symbol: ticker,
+          available: true,
+          price: fields.price,
+          change: fields.change,
+          changePct: fields.changePct,
+          previousClose: fields.previousClose,
+          dropThresholdPct: fields.thresholdPct,
+          crossesDropThreshold: fields.crosses,
           onWatchlist: Boolean(item),
+          summary: quoteSummary(fields),
         });
       }),
   };

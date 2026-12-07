@@ -17,11 +17,12 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     name: TOOL.ADD_DEADLINE,
     autonomy: 'write-reversible',
     description: [
-      'Record a deadline the user must meet (submission, payment, registration).',
-      'Use it when an email or the user states an explicit due date.',
-      'Do NOT use it for vague dates ("soon", "next term") or for events the user only attends.',
+      'Record a deadline: any dated obligation of the user — submission, payment, registration, quiz, exam, midterm, presentation.',
+      'Use it when an email or the user states an explicit date. For in-class quizzes/exams, dueAt is the class start time.',
+      'Do NOT use it for vague dates ("soon", "next term") or for events the user only attends without an obligation.',
+      'Safe to repeat: an open deadline with the same title on the same day, or from the same email, is not added twice.',
       'Input: title, dueAt (ISO 8601 with offset), optional account and sourceMsgId (the email it came from).',
-      'Returns { id, title, dueAt, created } — created is false when this email was already recorded.',
+      'Returns { id, title, dueAt, created } — created is false when it was already recorded.',
     ].join('\n'),
     inputShape: {
       title: z
@@ -43,20 +44,26 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     },
     handler: ({ title, dueAt, account, sourceMsgId }) =>
       attempt(async () => {
-        if (sourceMsgId) {
-          const existing = await deps.deadlines.findBySourceMsgId(sourceMsgId);
-          if (existing) {
-            return data({
-              id: existing.id,
-              title: existing.title,
-              dueAt: existing.dueAt.toISOString(),
-              created: false,
-            });
-          }
+        const due = new Date(dueAt);
+        const sameDay = (d: Date) =>
+          d.toISOString().slice(0, 10) === due.toISOString().slice(0, 10);
+        const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
+        const existing =
+          (sourceMsgId ? await deps.deadlines.findBySourceMsgId(sourceMsgId) : null) ??
+          (await deps.deadlines.listOpen()).find(
+            (d) => norm(d.title) === norm(title) && sameDay(d.dueAt),
+          );
+        if (existing) {
+          return data({
+            id: existing.id,
+            title: existing.title,
+            dueAt: existing.dueAt.toISOString(),
+            created: false,
+          });
         }
         const d = await deps.deadlines.create({
           title,
-          dueAt: new Date(dueAt),
+          dueAt: due,
           source: sourceMsgId ? 'EMAIL' : 'MANUAL',
           account: account ?? null,
           sourceMsgId: sourceMsgId ?? null,
@@ -74,11 +81,11 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     autonomy: 'write-reversible',
     annotations: { idempotentHint: true },
     description: [
-      'Add a ticker to the watchlist (optionally with its own drop-alert threshold) or remove one.',
-      'Use it only when the user asks to watch, stop watching or change the alert for a stock.',
+      'Add a ticker to the watchlist (optionally with its own drop threshold) or remove one.',
+      'Use it only when the user asks to watch, stop watching or change the drop threshold for a stock.',
       'Do NOT use it to look up prices (get_quote).',
       'Input: op (add | remove), ticker, optional dropAlertPct for add.',
-      'Returns a one-line confirmation.',
+      'Returns a one-line confirmation of the watchlist change (it sends nothing).',
     ].join('\n'),
     inputShape: {
       op: z.enum(['add', 'remove']).describe('add (or update the threshold) / remove'),
@@ -89,7 +96,7 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
         .max(100)
         .optional()
         .describe(
-          'Alert when the stock falls this many % in a day, e.g. 3 = at -3%; omit for the default',
+          'Drop threshold: a daily fall of this many % is flagged, e.g. 3 = at -3%; omit for the default',
         ),
     },
     handler: ({ op, ticker, dropAlertPct }) =>
@@ -108,7 +115,7 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
         }
         await deps.watchlist.add({ ticker: t, dropAlertPct: dropAlertPct ?? null });
         return ok(
-          `Watching ${t}${dropAlertPct !== undefined ? ` (alert at -${dropAlertPct}%)` : ''}.`,
+          `Added ${t} to the watchlist${dropAlertPct !== undefined ? ` (drop threshold ${dropAlertPct}%)` : ' (default drop threshold)'}.`,
         );
       }),
   };
@@ -196,11 +203,11 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     name: TOOL.NOTIFY_USER,
     autonomy: 'write-reversible',
     description: [
-      "Send a push notification to the user's phone.",
-      'Use it only for things that need attention today: a drop alert, a deadline inside the warning window.',
+      'Notify the user about something urgent.',
+      'Use it only for things that need attention today: a fall past the drop threshold, a deadline inside the warning window.',
       'Do NOT use it for routine information (put that in the brief) or in chat (just answer).',
       'Input: a short title and one or two sentences.',
-      'Returns a confirmation.',
+      'Returns where the notification went (currently the server log; push is not wired yet). Report it to the user exactly that way.',
     ].join('\n'),
     inputShape: {
       title: z.string().min(1).max(80).describe('Notification title, e.g. "AVGO -4.1%"'),
@@ -209,7 +216,7 @@ export function writeTools(deps: ToolDeps): ToolDefinition<any>[] {
     handler: ({ title, body }) =>
       attempt(async () => {
         await deps.notifier.notify(title, body);
-        return ok('Notification sent.');
+        return ok(`Notification "${title}" recorded in ${deps.notifier.channel}.`);
       }),
   };
 

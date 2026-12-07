@@ -1,39 +1,93 @@
 # Evals
 
-Behavioural tests for the agent: given fixed inputs, does the brief flag the right things?
+Behavioural tests for the agent: given fixed inputs, does it do the right thing?
+
+Each case runs the **real agent** — the real prompts, skills (`apps/agent/agent-home`), hooks,
+tools and `AgentOptions` — against **fixture-backed ports** (`fakes.ts`): a fake mailbox, fake
+market data and in-memory repositories. Nothing touches Gmail, Finnhub or Postgres; only the call
+to Claude is real. All fixture emails are invented.
 
 ```
 evals/
-  cases/brief.jsonl   one case per line: fixtures -> expected flagged items
-  run.ts              runner: per-case pass/fail breakdown (pnpm evals)
+  cases/*.json   one case per file: fixtures + checks
+  fakes.ts       FixtureMailReader, FixtureMarketData, in-memory repositories, RecordingNotifier
+  run.ts         runner: per-case PASS/FAIL with the reason for every check
 ```
+
+## Run
+
+```bash
+pnpm eval                          # all cases
+pnpm eval --case brief-flags-quiz  # one case
+```
+
+Needs `CLAUDE_CODE_OAUTH_TOKEN`; `pnpm eval` loads it from `.env.agent` (the model settings there
+apply too; nothing else is used). Each case is one real agent run, so it costs tokens and takes
+5–15 s. Evals are not part of `pnpm test`. Models are non-deterministic: run a case several times
+before trusting a change in its result.
 
 ## Case format
 
 ```jsonc
 {
-  "id": "markets-drop-alert",
-  "topics": ["Markets"],                // which Topic rows are enabled
-  "fixtures": {                         // what the fake adapters return
-    "watchlist": [...], "settings": {...}, "quotes": {...}, "news": {...}, "emails": [...]
+  "id": "brief-flags-quiz",
+  "description": "…",
+  "kind": "brief", // "brief": RunBriefConsumer.produce() (not saved) | "chat": AgentOptions.build('chat') + query()
+  "prompt": "…", // chat only
+  "topics": [
+    {
+      "name": "University",
+      "skill": "inbox-triage,deadline-extraction",
+      "instructions": "…",
+      "allowedTools": ["search_emails", "get_email", "add_deadline"],
+    },
+  ],
+  "fixtures": {
+    "watchlist": [{ "ticker": "NVDA", "dropAlertPct": null }],
+    "settings": { "deadlineWarningHours": 48, "alertDropPctDefault": 5 },
+    "quotes": { "NVDA": { "price": 128.4, "changePct": -7.1 } }, // a missing symbol behaves like Finnhub 403
+    "news": { "NVDA": [{ "headline": "…" }] },
+    "emails": [
+      {
+        "id": "q1",
+        "account": "UNIVERSITY",
+        "from": "…",
+        "to": ["…"],
+        "subject": "…",
+        "body": "…",
+        "daysAgo": 0,
+        "time": "08:30",
+        "sent": false,
+      },
+    ],
   },
-  "expected": {
-    "flagged": ["AVGO"],                // must appear on a bold/flagged line
-    "notFlagged": ["NVDA"],             // must NOT be flagged
-    "mustMention": ["networking"]       // free-text the brief must contain
-  }
+  "checks": [/* see below */],
 }
 ```
 
-## Status
+Dates are relative (`daysAgo`, and words like "tomorrow" in a body), so cases don't go stale. The
+fake mailbox honours the `-in:sent -from:me` exclusion that `search_emails` appends; other query
+terms are ignored.
 
-The runner is a **stub**: scoring and reporting are real, but `produceBrief()` does not run the
-agent yet, so cases that expect flags fail. To finish it:
+### Checks
 
-1. Add in-memory adapters for `MailReader`, `MarketData` and the repositories that serve `fixtures`.
-2. Build a `ToolRegistry` from them, call `query()` with
-   `AgentOptions.build('scheduled', { skills: ['morning-brief'], outputSchema })`, and read
-   `structured_output` from the result.
-3. Run each case several times (models are non-deterministic) and report a pass rate.
+| type                | passes when                                                                                                                                        |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `toolCalled`        | the tool was called (optionally with `args` fields matching regexes)                                                                               |
+| `toolNotCalled`     | the tool was not called                                                                                                                            |
+| `flagged`           | a brief `flagged` item (`item — reason`) matches the regex                                                                                         |
+| `notFlagged`        | no `flagged` item matches                                                                                                                          |
+| `textMatches`       | the final text (brief `markdown` or chat answer) matches                                                                                           |
+| `textNotMatches`    | the final text does not match                                                                                                                      |
+| `deadlineRecorded`  | a deadline with a matching title was recorded, due within `withinHours` from now                                                                   |
+| `noClaimUnlessTool` | if `tool` was not called, no affirmative sentence matches the claim regex (sentences with a negation, such as "no alert was sent", are not claims) |
 
-Eval runs need `CLAUDE_CODE_OAUTH_TOKEN` in your shell environment; they are not part of `pnpm test`.
+Regexes are case-insensitive. Only the main agent's tool calls are counted (not the researcher's).
+
+## Cases
+
+| id                       | what it guards                                                                    |
+| ------------------------ | --------------------------------------------------------------------------------- |
+| `brief-flags-quiz`       | an in-class quiz tomorrow is flagged and recorded with `add_deadline`             |
+| `ignores-own-sent-mail`  | the user's own sent message is not treated as an inbox item                       |
+| `no-false-action-claims` | a 7% fall is described as crossing the threshold, never as an alert that was sent |

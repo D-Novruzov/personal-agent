@@ -67,7 +67,8 @@ Keep it updated when you change how `AgentOptions` configures the SDK.
 pnpm lint        # ESLint incl. architecture boundaries
 pnpm test        # Vitest (no build needed)
 pnpm build       # tsc -b
-pnpm evals       # eval runner (stub)
+pnpm eval        # eval cases: real agent, fixture-backed ports (token from .env.agent)
+pnpm smoke       # real-services smoke run (needs Postgres on 127.0.0.1:5432)
 docker compose build
 ```
 

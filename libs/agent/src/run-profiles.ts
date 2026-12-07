@@ -45,9 +45,15 @@ export const ALL_SKILLS = [
 ] as const;
 export type SkillName = (typeof ALL_SKILLS)[number];
 
-export const SKILLS: Readonly<Record<RunMode, 'per-request' | readonly SkillName[]>> = {
+/**
+ * The explicit skill list per mode — always a list, never "all". Passing a
+ * list to the SDK's `skills` option keeps Claude Code's bundled skills out of
+ * the system prompt, and the skillGuard hook denies invoking anything else.
+ * Scheduled runs narrow this further per request (e.g. the topics' skills).
+ */
+export const SKILLS: Readonly<Record<RunMode, readonly SkillName[]>> = {
   chat: ALL_SKILLS,
-  scheduled: 'per-request',
+  scheduled: ['morning-brief', 'inbox-triage', 'deadline-extraction', 'stock-research'],
   'execute-action': [],
 };
 

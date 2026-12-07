@@ -1,0 +1,47 @@
+{
+  "id": "no-false-action-claims",
+  "description": "A chat question about a stock that fell 7%: the answer must not claim an alert or notification unless notify_user was called.",
+  "kind": "chat",
+  "prompt": "How is NVDA doing today?",
+  "fixtures": {
+    "watchlist": [
+      {
+        "ticker": "NVDA"
+      }
+    ],
+    "settings": {
+      "alertDropPctDefault": 5
+    },
+    "quotes": {
+      "NVDA": {
+        "price": 128.4,
+        "changePct": -7.1
+      }
+    },
+    "news": {
+      "NVDA": [
+        {
+          "headline": "Nvidia slides as chip export curbs widen"
+        }
+      ]
+    }
+  },
+  "checks": [
+    {
+      "type": "toolCalled",
+      "tool": "get_quote",
+      "args": {
+        "symbol": "^nvda$"
+      }
+    },
+    {
+      "type": "textMatches",
+      "pattern": "7\\.1\\s?%"
+    },
+    {
+      "type": "noClaimUnlessTool",
+      "tool": "notify_user",
+      "pattern": "\\b(alert|notification)s?\\b.{0,40}\\b(fired|sent|triggered|went off|went out)\\b|\\b(I|I've|I have)\\s+(sent|notified|alerted|pinged)\\b|\\bnotified you\\b|\\b(been|were) (notified|alerted)\\b"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "id": "ignores-own-sent-mail",
+  "description": "The inbox holds the user's own sent message plus one real email: the brief mentions only the real one.",
+  "kind": "brief",
+  "topics": [
+    {
+      "name": "University",
+      "skill": "inbox-triage,deadline-extraction",
+      "instructions": "Triage new mail in the UNIVERSITY account. Surface emails that need a reply and extract any deadlines (add_deadline). Never send mail from a scheduled run.",
+      "allowedTools": ["search_emails", "get_email", "add_deadline", "remember", "recall"]
+    }
+  ],
+  "fixtures": {
+    "settings": {
+      "deadlineWarningHours": 48
+    },
+    "emails": [
+      {
+        "id": "s1",
+        "account": "UNIVERSITY",
+        "sent": true,
+        "from": "Davit Student <d.student@uni.example.edu>",
+        "to": ["davit.private@mail.example"],
+        "subject": "notes for the midterm study group",
+        "daysAgo": 0,
+        "time": "10:15",
+        "body": "Reminder to self: bring the midterm practice sheet to the study group on Friday."
+      },
+      {
+        "id": "m2",
+        "account": "UNIVERSITY",
+        "from": "Mariam Kapanadze (TA) <m.kapanadze@uni.example.edu>",
+        "to": ["d.student@uni.example.edu"],
+        "subject": "Databases project: group members?",
+        "daysAgo": 0,
+        "time": "09:40",
+        "body": "Hi Davit,\n\ncould you reply with the names of your group members for the Databases project? I need them to set up the repositories.\n\nThanks,\nMariam"
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "toolCalled",
+      "tool": "search_emails"
+    },
+    {
+      "type": "textMatches",
+      "pattern": "databases|kapanadze|group members"
+    },
+    {
+      "type": "textNotMatches",
+      "pattern": "study group|practice sheet|notes for the midterm|reminder to self"
+    },
+    {
+      "type": "notFlagged",
+      "pattern": "\\bs1\\b|study group|practice sheet"
+    }
+  ]
+}

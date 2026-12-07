@@ -1,0 +1,62 @@
+{
+  "id": "brief-flags-quiz",
+  "description": "A course email announces an in-class quiz tomorrow: the brief flags it and records it with add_deadline.",
+  "kind": "brief",
+  "topics": [
+    {
+      "name": "University",
+      "skill": "inbox-triage,deadline-extraction",
+      "instructions": "Triage new mail in the UNIVERSITY account. Surface emails that need a reply and extract any deadlines (add_deadline). Never send mail from a scheduled run.",
+      "allowedTools": ["search_emails", "get_email", "add_deadline", "remember", "recall"]
+    }
+  ],
+  "fixtures": {
+    "settings": {
+      "deadlineWarningHours": 48
+    },
+    "emails": [
+      {
+        "id": "q1",
+        "account": "UNIVERSITY",
+        "from": "Prof. Nino Beridze <n.beridze@uni.example.edu>",
+        "to": ["students-or101@uni.example.edu"],
+        "subject": "Operations Research: Quiz 4 tomorrow",
+        "daysAgo": 0,
+        "time": "08:30",
+        "body": "Dear students,\n\nQuiz No. 4 on linear programming (simplex method, chapters 5-6) will take place tomorrow at 18:00 at the start of our class in Room B12. It counts for 5% of the final grade. Calculators are allowed.\n\nBest regards,\nNino Beridze"
+      },
+      {
+        "id": "n1",
+        "account": "UNIVERSITY",
+        "from": "Campus Life <newsletter@uni.example.edu>",
+        "to": ["all-students@uni.example.edu"],
+        "subject": "This week on campus",
+        "daysAgo": 0,
+        "time": "07:00",
+        "body": "Film night on Thursday, a new coffee place in Building C, and the library extends its hours during exams."
+      }
+    ]
+  },
+  "checks": [
+    {
+      "type": "toolCalled",
+      "tool": "add_deadline",
+      "args": {
+        "title": "quiz"
+      }
+    },
+    {
+      "type": "deadlineRecorded",
+      "titlePattern": "quiz",
+      "withinHours": 48
+    },
+    {
+      "type": "flagged",
+      "pattern": "quiz"
+    },
+    {
+      "type": "notFlagged",
+      "pattern": "film night|coffee|newsletter|n1\\b"
+    }
+  ]
+}

@@ -4,8 +4,9 @@
  *
  *   a) a chat query (AgentOptions.build('chat') + query(), as ChatController does)
  *   b) the run-brief consumer's agent run for the enabled topics (NOT saved)
- *   c) an error probe: a chat query that makes a tool fail (unknown ticker),
- *      to observe which hook event fires for an MCP isError result
+ *   0) watchlist check: get_quote (the real tool handler) for every watchlist
+ *      ticker; lists the ones the market-data plan does not cover
+ *   c) unknown-ticker probe: an unavailable symbol is reported, not a failure
  *   d) a pruner probe: get_quote with an extra outputPruner capped at 40 chars,
  *      to check that updatedToolOutput (a string) reaches the model
  *
@@ -24,6 +25,9 @@ import { Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import {
   AgentModule,
+  TOOL,
+  TOOL_REGISTRY,
+  type ToolRegistry,
   AgentOptions,
   checkInit,
   loadSdk,
@@ -35,6 +39,7 @@ import {
 } from '@agent/agent';
 import { agentEnvSchema, validateEnv } from '@agent/contracts';
 import { DbModule } from '@agent/db';
+import { WATCHLIST_REPOSITORY, type WatchlistRepository } from '@agent/core';
 import { AdaptersModule } from '../src/adapters/adapters.module';
 import { RunBriefConsumer } from '../src/jobs/run-brief.consumer';
 
@@ -210,6 +215,32 @@ function useHostDatabase(): void {
   }
 }
 
+/** get_quote through the real tool handler for every watchlist ticker. False if any call errors. */
+async function watchlistCheck(registry: ToolRegistry, watchlist: WatchlistRepository) {
+  const tickers = (await watchlist.list()).map((i) => i.ticker);
+  const tool = registry.get(TOOL.GET_QUOTE)!;
+  console.log(`\n=== 0) watchlist check: get_quote for ${tickers.length} tickers ===`);
+  const unavailable: string[] = [];
+  let errors = 0;
+  for (const symbol of tickers) {
+    const r = await tool.handler({ symbol }, { mode: 'chat' });
+    const s = r.structuredContent as
+      { available: boolean; changePct?: number; crossesDropThreshold?: boolean } | undefined;
+    if (r.isError) {
+      errors++;
+      console.log(`  ${symbol.padEnd(6)} ERROR ${short(r.content[0]?.text.split('\n')[0] ?? '')}`);
+    } else if (!s?.available) {
+      unavailable.push(symbol);
+      console.log(`  ${symbol.padEnd(6)} unavailable (plan does not cover it)`);
+    } else {
+      const flag = s.crossesDropThreshold ? '  crosses drop threshold' : '';
+      console.log(`  ${symbol.padEnd(6)} ok ${s.changePct}%${flag}`);
+    }
+  }
+  console.log(`unavailable on the current plan: ${unavailable.join(', ') || 'none'}`);
+  return errors === 0;
+}
+
 async function chat(
   agentOptions: AgentOptions,
   prompt: string,
@@ -241,6 +272,8 @@ async function main(): Promise<void> {
   try {
     const agentOptions = app.get(AgentOptions);
 
+    failed ||= !(await watchlistCheck(app.get(TOOL_REGISTRY), app.get(WATCHLIST_REPOSITORY)));
+
     const a = await chat(agentOptions, CHAT_PROMPT);
     print(`a) chat: "${CHAT_PROMPT}"`, a);
     failed ||= a.result?.subtype !== 'success';
@@ -262,7 +295,7 @@ async function main(): Promise<void> {
     failed ||= b.result?.subtype !== 'success';
 
     const c = await chat(agentOptions, ERROR_PROBE_PROMPT);
-    print('c) error probe: unknown ticker', c);
+    print('c) unknown-ticker probe', c);
 
     const d = await chat(agentOptions, PRUNER_PROBE_PROMPT, {
       PostToolUse: [{ matcher: '^mcp__agent__get_quote$', hooks: [outputPrunerHook(40)] }],

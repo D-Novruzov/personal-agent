@@ -7,6 +7,8 @@ import {
   outputPrunerHook,
   SEND_EMAIL_MATCHER,
   sendGuardHook,
+  SKILL_MATCHER,
+  skillGuardHook,
 } from './hooks';
 import { buildMcpServer } from './mcp-server';
 import type { RunMode } from './modes';
@@ -106,8 +108,11 @@ export class AgentOptions {
     const sdk = await this.sdkLoader();
     const tools = this.registry.forMode(mode, req.allowedTools);
     const ctx = { mode, actionId: req.actionId };
-    const skillSetting = SKILLS[mode];
-    const skills = skillSetting === 'per-request' ? [...(req.skills ?? [])] : [...skillSetting];
+    // Always an explicit list: the mode's skills, narrowed per request for scheduled runs.
+    const skills =
+      mode === 'scheduled'
+        ? SKILLS.scheduled.filter((s) => (req.skills ?? []).includes(s))
+        : [...SKILLS[mode]];
     const builtins = BUILTIN_TOOLS[mode].filter((t) => t !== BUILTIN.SKILL || skills.length > 0);
     const delegates = builtins.includes(BUILTIN.AGENT);
 
@@ -118,6 +123,7 @@ export class AgentOptions {
 
     const hooks: Partial<Record<HookEvent, HookCallbackMatcher[]>> = {
       PreToolUse: [
+        { matcher: SKILL_MATCHER, hooks: [skillGuardHook(skills)], onFailure: 'block' },
         {
           matcher: SEND_EMAIL_MATCHER,
           hooks: [sendGuardHook({ ...ctx, actions: this.actions })],
@@ -212,7 +218,10 @@ export function checkInit(message: SdkMessage, options: SdkOptions): void {
   if (server && server.status !== 'connected') {
     initLogger.warn(`mcp server ${MCP_SERVER_NAME} status=${server.status}`);
   }
+  const researcher = options.agents?.researcher?.model;
   initLogger.log(
-    `init: model=${message.model} tools=${message.tools.length} skills=[${message.skills.join(', ')}]`,
+    `init: model=${message.model} (requested ${options.model ?? 'SDK default'})` +
+      `${researcher ? ` researcher=${researcher}` : ''} tools=${message.tools.length}` +
+      ` skills enabled=[${wanted.join(', ')}] (discovered ${message.skills.length}, incl. bundled; others are denied by skillGuard)`,
   );
 }

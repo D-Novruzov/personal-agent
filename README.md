@@ -46,7 +46,7 @@ libs/db          Prisma schema, migrations (incl. topic seed), repositories
 libs/queue       pg-boss adapter + job names
 libs/gmail       GmailRestMailReader / GmailRestMailSender / GoogleTokenService
 libs/market      FinnhubMarketData
-evals/           brief eval cases + runner (stub)
+evals/           eval cases (fixtures) + runner against the real agent (pnpm eval)
 ```
 
 ## Prerequisites
@@ -142,16 +142,16 @@ The Gmail **send** refresh tokens live in the agent container, next to the agent
 
 ## Scripts
 
-| Script                                                    |                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------- |
-| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                                    |
-| `pnpm build`                                              | `tsc -b` over all libs + apps                           |
-| `pnpm lint`                                               | ESLint incl. boundaries                                 |
-| `pnpm test`                                               | Vitest                                                  |
-| `pnpm evals`                                              | eval runner (`evals/`)                                  |
-| `pnpm smoke`                                              | real-services smoke run (chat + brief, brief not saved) |
-| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)               |
-| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                              |
+| Script                                                    |                                                                |
+| --------------------------------------------------------- | -------------------------------------------------------------- |
+| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                                           |
+| `pnpm build`                                              | `tsc -b` over all libs + apps                                  |
+| `pnpm lint`                                               | ESLint incl. boundaries                                        |
+| `pnpm test`                                               | Vitest                                                         |
+| `pnpm eval`                                               | eval cases against the real agent with fixture data (`evals/`) |
+| `pnpm smoke`                                              | real-services smoke run (chat + brief, brief not saved)        |
+| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)                      |
+| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                                     |
 
 ## Tech stack
 

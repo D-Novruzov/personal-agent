@@ -18,9 +18,11 @@ Whatever each topic allows — typically `get_quote`, `get_company_news`, `get_e
 ## Steps
 
 1. Go through `<topics>` in order. For each, follow its instructions and skill.
-2. Keep only items that need attention (see the criteria in the system prompt). Do not list everything you looked at.
-3. Use `<watchlist>` and `<deadlines>` from the task instead of re-fetching them.
-4. Return the structured output: `markdown` (the brief) and `flagged` (every item that needs attention).
+2. Keep only items that need attention (see the criteria in the system prompt). Do not list everything you looked at. The user's own sent messages are not inbox items: never mention them.
+3. Quizzes, exams, midterms and presentations inside the warning window go into `flagged`. Record each with `add_deadline` (via `deadline-extraction`) unless `<deadlines>` already has it with the same title and date.
+4. Use `<watchlist>` and `<deadlines>` from the task instead of re-fetching them.
+5. Only claim actions you performed in this run (e.g. "Deadline added" only after `add_deadline` returned `created: true`).
+6. Return the structured output: `markdown` (the brief) and `flagged` (every item that needs attention).
 
 ## Output format
 
@@ -38,11 +40,11 @@ A quiet topic is a single line: `## Markets` then `- Nothing notable.`
 ```
 # Morning brief
 ## Markets
-- **AVGO -3.4%** — past your 3% alert; soft networking guidance.
+- **AVGO -3.4%** — crosses your 3% drop threshold; soft networking guidance.
 - NVDA reports earnings Thursday.
 ## University
 - **Prof. Lindqvist** asks which consistency model your group chose — reply needed.
-- Deadline added: Distributed Systems — final report, Fri 23:59.
+- **Operations Management — Quiz 10 tomorrow 20:00** (B30). Deadline added.
 ```
 
-flagged: `[{topic:"Markets", item:"AVGO", reason:"-3.4%, past 3% alert"}, {topic:"University", item:"m1", reason:"question from professor"}]`
+flagged: `[{topic:"Markets", item:"AVGO", reason:"-3.4%, crosses 3% drop threshold"}, {topic:"University", item:"m1", reason:"question from professor"}, {topic:"University", item:"Operations Management — Quiz 10, 2026-12-08 20:00", reason:"quiz tomorrow"}]`

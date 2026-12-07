@@ -7,6 +7,7 @@ import {
   type AgentOptionsConfig,
 } from './agent-options';
 import { briefOutputJsonSchema } from './brief-output';
+import { ALL_SKILLS as SKILLS } from './run-profiles';
 import { PromptLoader } from './prompts';
 import type { AgentSdk, SdkMessage, SdkOptions } from './sdk';
 import { FakeActions } from './test-fakes';
@@ -113,7 +114,10 @@ const WRITE = [
 ];
 const full = (names: string[]) => names.map((n) => `mcp__agent__${n}`);
 const HOOKS = {
-  PreToolUse: [{ matcher: 'mcp__agent__send_email', onFailure: 'block', callbacks: 1 }],
+  PreToolUse: [
+    { matcher: '^Skill$', onFailure: 'block', callbacks: 1 },
+    { matcher: 'mcp__agent__send_email', onFailure: 'block', callbacks: 1 },
+  ],
   PostToolUse: [
     { matcher: '^mcp__agent__', onFailure: undefined, callbacks: 1 },
     { matcher: 'mcp__agent__send_email', onFailure: undefined, callbacks: 1 },
@@ -127,7 +131,7 @@ const RESEARCHER = {
     maxTurns: 12,
   },
 };
-const SKILLS = [
+const SKILLS_CHAT = [
   'morning-brief',
   'inbox-triage',
   'deadline-extraction',
@@ -154,7 +158,7 @@ describe('AgentOptions.build — exact options per run profile', () => {
         'WebFetch',
       ],
       disallowedTools: ['Agent(fork)'],
-      skills: SKILLS,
+      skills: SKILLS_CHAT,
       maxTurns: 20,
       maxBudgetUsd: 1,
       persistSession: true,
@@ -263,13 +267,53 @@ describe('AgentOptions.build — exact options per run profile', () => {
   });
 });
 
+describe('skills are always an explicit list', () => {
+  const r = agentOptions();
+  const BUNDLED = ['code-review', 'simplify', 'debug', 'verify', 'update-config'];
+
+  it.each([
+    ['chat', {}],
+    ['scheduled', {}],
+    ['scheduled', { skills: ['morning-brief', 'stock-research'] as const }],
+    ['execute-action', { actionId: 'a1' }],
+  ] as const)('%s %o: an array of our own skills, never undefined ("all")', async (mode, req) => {
+    const o = await r.build(mode, req as never);
+    expect(Array.isArray(o.skills)).toBe(true);
+    for (const s of o.skills!) expect(SKILLS).toContain(s);
+    for (const b of BUNDLED) expect(o.skills).not.toContain(b);
+    expect(o.agents?.researcher?.skills ?? []).toEqual([]);
+  });
+
+  it('scheduled runs cannot request a skill outside the scheduled list', async () => {
+    const o = await r.build('scheduled', { skills: ['email-reply', 'morning-brief'] });
+    expect(o.skills).toEqual(['morning-brief']);
+  });
+
+  it('the Skill tool is guarded: bundled or other-mode skills are denied', async () => {
+    const o = await r.build('scheduled', { skills: ['morning-brief'] });
+    const guard = o.hooks!.PreToolUse!.find((m) => m.matcher === '^Skill$')!.hooks[0]!;
+    const call = (skill: string) =>
+      guard(
+        { hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill } } as never,
+        't',
+        { signal: new AbortController().signal },
+      );
+    expect(await call('morning-brief')).toEqual({});
+    for (const s of ['code-review', 'email-reply', 'stock-research']) {
+      expect(await call(s)).toMatchObject({
+        hookSpecificOutput: { permissionDecision: 'deny' },
+      });
+    }
+  });
+});
+
 describe('observe', () => {
   it('appends observer hooks and never removes the app hooks (sendGuard stays)', async () => {
     const o = await agentOptions().build('chat');
     const extra = { matcher: '^mcp__agent__', hooks: [async () => ({})] };
     const observed = observe(o, { hooks: { PostToolUse: [extra], PreToolUse: [extra] } });
-    expect(observed.hooks!.PreToolUse![0]).toBe(o.hooks!.PreToolUse![0]);
-    expect(observed.hooks!.PreToolUse).toHaveLength(2);
+    expect(observed.hooks!.PreToolUse!.slice(0, 2)).toEqual(o.hooks!.PreToolUse);
+    expect(observed.hooks!.PreToolUse).toHaveLength(3);
     expect(observed.hooks!.PostToolUse).toHaveLength(o.hooks!.PostToolUse!.length + 1);
     expect(observed.permissionMode).toBe('dontAsk');
     expect(observe(o)).toBe(o);

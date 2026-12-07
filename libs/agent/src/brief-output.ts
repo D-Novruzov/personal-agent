@@ -17,11 +17,17 @@ export const briefOutputSchema = z.object({
     .array(
       z.object({
         topic: z.string().describe('Topic name, e.g. Markets'),
-        item: z.string().describe('What is flagged: a ticker, an email id or a deadline title'),
+        item: z
+          .string()
+          .describe(
+            'What is flagged: a ticker, an email id, or a deadline/quiz/exam title with its date',
+          ),
         reason: z.string().describe('One line: why it needs attention'),
       }),
     )
-    .describe("Every item that needs the user's attention; empty on a quiet day"),
+    .describe(
+      "Every item that needs the user's attention: emails needing a reply, deadlines inside the warning window (submissions, registrations, quizzes, exams, midterms, presentations), stocks past their drop threshold. Never the user's own sent mail. Empty on a quiet day",
+    ),
 });
 
 export type BriefOutput = z.infer<typeof briefOutputSchema>;
