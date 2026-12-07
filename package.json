@@ -18,7 +18,9 @@
     "db:deploy": "node --env-file=.env.agent libs/db/node_modules/prisma/build/index.js migrate deploy --schema libs/db/prisma/schema.prisma",
     "docker:up": "docker compose up --build -d",
     "docker:down": "docker compose down",
-    "evals": "tsx evals/run.ts"
+    "evals": "tsx evals/run.ts",
+    "smoke": "TS_NODE_PROJECT=tsconfig.dev.json node --env-file=.env.agent -r @swc-node/register apps/agent/scripts/smoke.ts",
+    "typecheck:scripts": "tsc -p apps/agent/scripts"
   },
   "devDependencies": {
     "@swc-node/register": "^1.12.1",

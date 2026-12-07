@@ -2,6 +2,8 @@ export interface Quote {
   symbol: string;
   current: number;
   previousClose: number;
+  /** Absolute change vs previous close. */
+  change: number;
   changePct: number;
   at: Date;
 }
@@ -34,5 +36,6 @@ export interface MarketSnapshot {
 export interface MarketData {
   getQuote(symbol: string): Promise<Quote>;
   getCompanyNews(symbol: string, from: Date, to: Date): Promise<CompanyNewsItem[]>;
-  getEarningsCalendar(from: Date, to: Date): Promise<EarningsEvent[]>;
+  /** Earnings in [from, to]; only these symbols when given, otherwise all. */
+  getEarningsCalendar(from: Date, to: Date, symbols?: readonly string[]): Promise<EarningsEvent[]>;
 }

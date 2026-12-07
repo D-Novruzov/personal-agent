@@ -1,10 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  Deadline,
-  DeadlineRepository,
-  DeadlineStatus,
-  NewDeadline,
-} from '@agent/core';
+import type { Deadline, DeadlineRepository, DeadlineStatus, NewDeadline } from '@agent/core';
 import { PrismaService } from '../prisma.service';
 
 type DeadlineRow = {

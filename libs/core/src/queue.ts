@@ -6,8 +6,13 @@
 export interface JobQueue {
   /** Enqueue a one-off job. Resolves to the job id (or null if deduplicated). */
   enqueue<TPayload>(name: string, payload: TPayload): Promise<string | null>;
-  /** Register a recurring job on a cron schedule. */
-  schedule<TPayload>(name: string, cron: string, payload: TPayload): Promise<void>;
+  /** Register a recurring job on a cron schedule, evaluated in `tz` (IANA; UTC if omitted). */
+  schedule<TPayload>(
+    name: string,
+    cron: string,
+    payload: TPayload,
+    options?: { tz?: string },
+  ): Promise<void>;
 }
 
 /** A typed consumer for a single job name. */

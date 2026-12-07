@@ -175,6 +175,27 @@ export class AgentOptions {
   }
 }
 
+/** Diagnostics only (pnpm smoke): sees every message and may ADD hooks. */
+export interface RunObserver {
+  onMessage?: (message: SdkMessage) => void;
+  hooks?: Partial<Record<HookEvent, HookCallbackMatcher[]>>;
+}
+
+/**
+ * Appends an observer's hooks after the app's own. It never removes or
+ * replaces anything, so permissions and the sendGuard hook stay as built.
+ */
+export function observe(options: SdkOptions, observer?: RunObserver): SdkOptions {
+  if (!observer?.hooks) return options;
+  const hooks = { ...options.hooks };
+  for (const [event, matchers] of Object.entries(observer.hooks) as Array<
+    [HookEvent, HookCallbackMatcher[]]
+  >) {
+    hooks[event] = [...(hooks[event] ?? []), ...matchers];
+  }
+  return { ...options, hooks };
+}
+
 const initLogger = new Logger('AgentInit');
 
 /**

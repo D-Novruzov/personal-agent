@@ -1,0 +1,6 @@
+{
+  // Type-check only (pnpm smoke runs through @swc-node/register, which does not type-check).
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": { "noEmit": true, "rootDir": "../../.." },
+  "include": ["*.ts"]
+}

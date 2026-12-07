@@ -1,0 +1,29 @@
+{
+  "id": "18c1b",
+  "threadId": "18c0f",
+  "labelIds": ["INBOX", "UNREAD"],
+  "snippet": "Exam registration for the winter term closes on 12 December.",
+  "internalDate": "1796540000000",
+  "payload": {
+    "mimeType": "multipart/alternative",
+    "headers": [
+      {
+        "name": "From",
+        "value": "Registrar <registrar@uni.example>"
+      },
+      {
+        "name": "To",
+        "value": "student@uni.example"
+      },
+      {
+        "name": "Subject",
+        "value": "Exam registration closes"
+      },
+      {
+        "name": "Date",
+        "value": "not a date"
+      }
+    ]
+  },
+  "sizeEstimate": 5120
+}

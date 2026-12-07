@@ -7,10 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
 } from '@nestjs/common';
-import {
-  updateDeadlineRequestSchema,
-  type Deadline,
-} from '@agent/contracts';
+import { updateDeadlineRequestSchema, type Deadline } from '@agent/contracts';
 import { DeadlinesService } from './deadlines.service';
 
 @Controller('deadlines')

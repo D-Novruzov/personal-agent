@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReauthRequiredError } from '@agent/core';
+import { ReauthRequiredError, UpstreamError, upstreamErrorForStatus } from '@agent/core';
 import { z } from 'zod';
 import { attempt, classifyError, data, fail, ok } from './tool-result';
 
@@ -44,5 +44,22 @@ describe('tool results', () => {
       throw new Error('boom');
     });
     expect(r.isError).toBe(true);
+  });
+
+  it('classifyError uses the category and retryable flag of an UpstreamError', () => {
+    const auth = classifyError(upstreamErrorForStatus('Gmail', 401, 'invalid credentials'));
+    expect(text(auth)).toMatch(
+      /^\[auth\] Gmail HTTP 401: invalid credentials\nretryable: no\nnext: Do not retry/,
+    );
+    const limited = classifyError(upstreamErrorForStatus('Finnhub', 429));
+    expect(text(limited)).toMatch(/^\[rate_limit\].*\nretryable: yes/);
+    const bad = classifyError(upstreamErrorForStatus('Finnhub', 400));
+    expect(text(bad)).toMatch(
+      /^\[upstream\].*\nretryable: no\nnext: Do not retry with the same input/,
+    );
+    const down = classifyError(
+      new UpstreamError('Gmail', 'upstream', true, 'Gmail timed out after 10s'),
+    );
+    expect(text(down)).toMatch(/retryable: yes\nnext: Retry once/);
   });
 });

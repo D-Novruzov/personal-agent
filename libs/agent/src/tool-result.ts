@@ -1,4 +1,4 @@
-import { isReauthRequired } from '@agent/core';
+import { isReauthRequired, isUpstreamError } from '@agent/core';
 import { ZodError } from 'zod';
 import { LIMITS, truncate } from './text';
 
@@ -49,6 +49,19 @@ export function fail(category: ErrorCategory, message: string, opts: FailOptions
   return { content: [{ type: 'text', text: truncate(text, 1_000) }], isError: true };
 }
 
+const NEXT: Record<Exclude<ErrorCategory, 'validation'>, (retryable: boolean) => string> = {
+  auth: () =>
+    'Do not retry. Tell the user this source rejected the credentials and needs re-authorisation.',
+  not_found: () =>
+    'Check the id/symbol (search again to get a valid one) or tell the user it does not exist.',
+  rate_limit: () =>
+    'Wait and retry once later in this run; if it fails again, skip this item and mention it.',
+  upstream: (retryable) =>
+    retryable
+      ? 'Retry once. If it fails again, skip this item and mention the failure in one line.'
+      : 'Do not retry with the same input. Skip this item and mention the failure in one line.',
+};
+
 /** Maps an unexpected exception from a port/adapter onto an actionable failure. */
 export function classifyError(err: unknown): ToolResult {
   if (isReauthRequired(err)) {
@@ -66,6 +79,12 @@ export function classifyError(err: unknown): ToolResult {
         next: 'Fix the arguments as described and call the tool again.',
       },
     );
+  }
+  if (isUpstreamError(err)) {
+    return fail(err.category, err.message, {
+      retryable: err.retryable,
+      next: NEXT[err.category](err.retryable),
+    });
   }
   const message = err instanceof Error ? err.message : String(err);
   const status = (err as { status?: number } | null)?.status;

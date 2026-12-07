@@ -10,3 +10,4 @@ export * from './queue';
 export * from './alert-rule';
 export * from './scheduled-job';
 export * from './tokens';
+export * from './upstream';

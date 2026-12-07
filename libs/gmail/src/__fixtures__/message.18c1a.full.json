@@ -1,0 +1,69 @@
+{
+  "id": "18c1a",
+  "threadId": "18c1a",
+  "snippet": "Hi, The Distributed Systems report is due Friday",
+  "internalDate": "1796630100000",
+  "payload": {
+    "mimeType": "multipart/mixed",
+    "headers": [
+      {
+        "name": "From",
+        "value": "Prof. Anna Lindqvist <lindqvist@uni.example>"
+      },
+      {
+        "name": "To",
+        "value": "\"Doe, Jane\" <student@uni.example>, team@uni.example"
+      },
+      {
+        "name": "Cc",
+        "value": "ta@uni.example"
+      },
+      {
+        "name": "Subject",
+        "value": "Project report due Friday"
+      },
+      {
+        "name": "Date",
+        "value": "Mon, 7 Dec 2026 09:15:00 +0100"
+      }
+    ],
+    "body": {
+      "size": 0
+    },
+    "parts": [
+      {
+        "mimeType": "multipart/alternative",
+        "filename": "",
+        "body": {
+          "size": 0
+        },
+        "parts": [
+          {
+            "mimeType": "text/plain",
+            "filename": "",
+            "body": {
+              "size": 111,
+              "data": "SGksCgpUaGUgRGlzdHJpYnV0ZWQgU3lzdGVtcyByZXBvcnQgaXMgZHVlIEZyaWRheSwgMTEgRGVjZW1iZXIsIDIzOjU5LgpQbGVhc2UgaW5jbHVkZSB0aGUgYXBwZW5kaXguCgpCZXN0LApBbm5h"
+            }
+          },
+          {
+            "mimeType": "text/html",
+            "filename": "",
+            "body": {
+              "size": 115,
+              "data": "PGh0bWw-PGhlYWQ-PHN0eWxlPnB7Y29sb3I6cmVkfTwvc3R5bGU-PC9oZWFkPjxib2R5PjxwPkhpLDwvcD48cD5UaGUgcmVwb3J0IGlzIGR1ZSA8Yj5GcmlkYXk8L2I-LjwvcD48L2JvZHk-PC9odG1sPg"
+            }
+          }
+        ]
+      },
+      {
+        "mimeType": "application/pdf",
+        "filename": "brief.pdf",
+        "body": {
+          "size": 20480,
+          "attachmentId": "ANGjdJ8"
+        }
+      }
+    ]
+  }
+}

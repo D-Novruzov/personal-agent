@@ -41,9 +41,15 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     return this.boss.send(name, payload as object);
   }
 
-  async schedule<TPayload>(name: string, cron: string, payload: TPayload): Promise<void> {
+  async schedule<TPayload>(
+    name: string,
+    cron: string,
+    payload: TPayload,
+    options: { tz?: string } = {},
+  ): Promise<void> {
     await this.ensureQueue(name);
-    await this.boss.schedule(name, cron, payload as object);
+    // Upsert: re-scheduling on every start applies changed crons and time zones.
+    await this.boss.schedule(name, cron, payload as object, options);
   }
 
   /** Register a consumer for a job name. */

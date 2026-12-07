@@ -1,7 +1,5 @@
 /** Context-management budgets (characters). */
 export const LIMITS = {
-  /** Max email body passed to the model by get_email. */
-  emailBody: 2_000,
   /** Max size of any single tool result after the handler (handler-side trim). */
   toolResult: 6_000,
   /** Hard cap enforced by the outputPruner hook on ANY tool result. */

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AgentOptions, checkInit, factsBlock, type AgentOptionsConfig } from './agent-options';
+import {
+  AgentOptions,
+  checkInit,
+  factsBlock,
+  observe,
+  type AgentOptionsConfig,
+} from './agent-options';
 import { briefOutputJsonSchema } from './brief-output';
 import { PromptLoader } from './prompts';
 import type { AgentSdk, SdkMessage, SdkOptions } from './sdk';
@@ -254,6 +260,19 @@ describe('AgentOptions.build — exact options per run profile', () => {
     );
     const exec = await withFacts.build('execute-action', { actionId: 'a1' });
     expect(exec.systemPrompt).toBe(prompts.system('execute-action'));
+  });
+});
+
+describe('observe', () => {
+  it('appends observer hooks and never removes the app hooks (sendGuard stays)', async () => {
+    const o = await agentOptions().build('chat');
+    const extra = { matcher: '^mcp__agent__', hooks: [async () => ({})] };
+    const observed = observe(o, { hooks: { PostToolUse: [extra], PreToolUse: [extra] } });
+    expect(observed.hooks!.PreToolUse![0]).toBe(o.hooks!.PreToolUse![0]);
+    expect(observed.hooks!.PreToolUse).toHaveLength(2);
+    expect(observed.hooks!.PostToolUse).toHaveLength(o.hooks!.PostToolUse!.length + 1);
+    expect(observed.permissionMode).toBe('dontAsk');
+    expect(observe(o)).toBe(o);
   });
 });
 

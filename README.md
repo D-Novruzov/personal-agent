@@ -22,7 +22,7 @@ It is agent-first: code provides tools, permissions, hooks, skills and prompts; 
 ```
 
 - **agent** — the only container with a port and the only one with Claude, Gmail and market credentials. Every run (chat, scheduled, approved send) calls the SDK's `query()` with options from `AgentOptions` in `libs/agent`.
-- **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`.
+- **scheduler** — cron only; it enqueues jobs and holds just `DATABASE_URL`. Crons run in `SCHEDULER_TZ` (default `Asia/Tbilisi`): brief 07:30, alerts 21:00, every day.
 - **postgres** — the only channel between containers (pg-boss jobs + `actions` table).
 
 Run modes and what they may do:
@@ -79,6 +79,10 @@ pnpm db:migrate
 # 5. run each container's app in its own terminal
 pnpm dev:agent       # http://127.0.0.1:3000/api/health
 pnpm dev:scheduler
+
+# smoke run against the real Gmail/Finnhub/Claude (prints a short secret-free report;
+# needs Postgres on 127.0.0.1:5432 — the dev overlay in step 3 publishes it)
+pnpm smoke
 
 # optional: the PWA against the real API
 VITE_API_MODE=http pnpm --filter @agent/web dev
@@ -138,15 +142,16 @@ The Gmail **send** refresh tokens live in the agent container, next to the agent
 
 ## Scripts
 
-| Script                                                    |                                           |
-| --------------------------------------------------------- | ----------------------------------------- |
-| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                      |
-| `pnpm build`                                              | `tsc -b` over all libs + apps             |
-| `pnpm lint`                                               | ESLint incl. boundaries                   |
-| `pnpm test`                                               | Vitest                                    |
-| `pnpm evals`                                              | eval runner (`evals/`)                    |
-| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`) |
-| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                |
+| Script                                                    |                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------- |
+| `pnpm dev:agent` / `pnpm dev:scheduler`                   | run with watch (SWC)                                    |
+| `pnpm build`                                              | `tsc -b` over all libs + apps                           |
+| `pnpm lint`                                               | ESLint incl. boundaries                                 |
+| `pnpm test`                                               | Vitest                                                  |
+| `pnpm evals`                                              | eval runner (`evals/`)                                  |
+| `pnpm smoke`                                              | real-services smoke run (chat + brief, brief not saved) |
+| `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)               |
+| `pnpm docker:up` / `pnpm docker:down`                     | full stack                                              |
 
 ## Tech stack
 

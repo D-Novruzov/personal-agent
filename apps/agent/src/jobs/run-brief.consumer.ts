@@ -7,7 +7,10 @@ import {
   loadSdk,
   numberSetting,
   PromptLoader,
+  observe,
   SETTING_KEYS,
+  type BriefOutput,
+  type RunObserver,
 } from '@agent/agent';
 import {
   BRIEF_REPOSITORY,
@@ -51,11 +54,22 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
   ) {}
 
   async handle(raw: RunBriefPayload): Promise<void> {
+    const brief = await this.produce(raw);
+    if (!brief) return;
+    await this.briefs.save(brief.markdown);
+    this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
+  }
+
+  /**
+   * The agent run for the enabled topics, without saving. Returns null when no
+   * topic is enabled. `observer` is for diagnostics (pnpm smoke) only.
+   */
+  async produce(raw: RunBriefPayload, observer?: RunObserver): Promise<BriefOutput | null> {
     const payload = runBriefPayloadSchema.parse(raw);
     const topics = await this.topics.listEnabled();
     if (topics.length === 0) {
       this.logger.warn('no enabled topics; skipping brief');
-      return;
+      return null;
     }
     const [items, open, defaultPct] = await Promise.all([
       this.watchlist.list(),
@@ -64,11 +78,14 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
     ]);
 
     const { query } = await loadSdk();
-    const options = await this.agentOptions.build('scheduled', {
-      skills: ['morning-brief', ...new Set(topics.flatMap(skillsOf))],
-      allowedTools: [...new Set(topics.flatMap((t) => t.allowedTools))],
-      outputSchema: briefOutputJsonSchema,
-    });
+    const options = observe(
+      await this.agentOptions.build('scheduled', {
+        skills: ['morning-brief', ...new Set(topics.flatMap(skillsOf))],
+        allowedTools: [...new Set(topics.flatMap((t) => t.allowedTools))],
+        outputSchema: briefOutputJsonSchema,
+      }),
+      observer,
+    );
     const prompt = this.prompts.render('run-brief.task.md', {
       date: payload.requestedAt.slice(0, 10),
       topics: renderTopics(topics),
@@ -77,6 +94,7 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
     });
 
     for await (const message of query({ prompt, options })) {
+      observer?.onMessage?.(message);
       checkInit(message, options);
       if (message.type !== 'result') continue;
       // Throwing here (before query() itself throws) lets pg-boss record the failure.
@@ -84,9 +102,8 @@ export class RunBriefConsumer implements JobHandler<RunBriefPayload> {
         throw new Error(`brief run failed: ${message.subtype}`);
       }
       // structured_output was validated against the JSON Schema by the SDK; zod re-checks and types it.
-      const brief = briefOutputSchema.parse(message.structured_output);
-      await this.briefs.save(brief.markdown);
-      this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
+      return briefOutputSchema.parse(message.structured_output);
     }
+    throw new Error('brief run ended without a result message');
   }
 }

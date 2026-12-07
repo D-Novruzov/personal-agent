@@ -43,3 +43,22 @@ describe('env validation', () => {
     }
   });
 });
+
+describe('schedulerEnvSchema', () => {
+  const base = { DATABASE_URL: 'postgresql://u:p@localhost:5432/db' };
+
+  it('defaults to Asia/Tbilisi, 07:30 brief and 21:00 daily alerts', () => {
+    expect(validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: '' })).toEqual({
+      ...base,
+      SCHEDULER_TZ: 'Asia/Tbilisi',
+      MORNING_BRIEF_CRON: '30 7 * * *',
+      DAILY_ALERTS_CRON: '0 21 * * *',
+    });
+  });
+
+  it('rejects an unknown time zone', () => {
+    expect(() => validateEnv(schedulerEnvSchema, { ...base, SCHEDULER_TZ: 'Mars/Base' })).toThrow(
+      /SCHEDULER_TZ/,
+    );
+  });
+});

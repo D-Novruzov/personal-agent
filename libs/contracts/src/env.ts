@@ -5,10 +5,37 @@ import { z } from 'zod';
 // a missing value fails startup immediately.
 
 const required = (name: string) => z.string().min(1, `${name} is required`);
+/** Optional with a default; an empty value (`NAME=` in an env file) counts as unset. */
+const withDefault = <T extends z.ZodTypeAny>(schema: T, fallback: z.input<T>) =>
+  z.preprocess((v) => (v === '' ? undefined : v), schema.default(fallback));
+
+const isTimeZone = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export const SCHEDULER_DEFAULTS = {
+  /** IANA zone the crons are evaluated in. */
+  tz: 'Asia/Tbilisi',
+  /** 07:30 every day. */
+  morningBriefCron: '30 7 * * *',
+  /** 21:00 every day. */
+  dailyAlertsCron: '0 21 * * *',
+} as const;
 
 /** scheduler: cron + enqueue only. No Claude, Gmail or market credentials. */
 export const schedulerEnvSchema = z.object({
   DATABASE_URL: required('DATABASE_URL'),
+  SCHEDULER_TZ: withDefault(
+    z.string().refine(isTimeZone, 'SCHEDULER_TZ must be an IANA time zone, e.g. Asia/Tbilisi'),
+    SCHEDULER_DEFAULTS.tz,
+  ),
+  MORNING_BRIEF_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.morningBriefCron),
+  DAILY_ALERTS_CRON: withDefault(z.string(), SCHEDULER_DEFAULTS.dailyAlertsCron),
 });
 
 /**
@@ -27,6 +54,11 @@ export const agentEnvSchema = z
     GMAIL_PERSONAL_SEND_REFRESH_TOKEN: required('GMAIL_PERSONAL_SEND_REFRESH_TOKEN'),
     GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN: required('GMAIL_UNIVERSITY_SEND_REFRESH_TOKEN'),
     FINNHUB_API_KEY: required('FINNHUB_API_KEY'),
+    // get_email body limit in characters (default 4000); longer bodies are cut and marked.
+    GMAIL_BODY_MAX_CHARS: z.preprocess(
+      (v) => (v === '' ? undefined : v),
+      z.coerce.number().int().min(500).max(20_000).optional(),
+    ),
     // Agent SDK: skills directory (SDK cwd) and optional model overrides.
     AGENT_HOME: z.string().optional(),
     AGENT_MODEL: z.string().optional(),

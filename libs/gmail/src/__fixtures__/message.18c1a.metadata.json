@@ -1,0 +1,29 @@
+{
+  "id": "18c1a",
+  "threadId": "18c1a",
+  "labelIds": ["INBOX", "UNREAD"],
+  "snippet": "Reminder: the Distributed Systems report is due Friday 23:59. Please submit via the portal &amp; don&#39;t forget the appendix.",
+  "internalDate": "1796630100000",
+  "payload": {
+    "mimeType": "multipart/alternative",
+    "headers": [
+      {
+        "name": "From",
+        "value": "Prof. Anna Lindqvist <lindqvist@uni.example>"
+      },
+      {
+        "name": "To",
+        "value": "student@uni.example"
+      },
+      {
+        "name": "Subject",
+        "value": "Project report due Friday"
+      },
+      {
+        "name": "Date",
+        "value": "Mon, 7 Dec 2026 09:15:00 +0100"
+      }
+    ]
+  },
+  "sizeEstimate": 5120
+}

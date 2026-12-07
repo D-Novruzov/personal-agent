@@ -1,0 +1,280 @@
+/**
+ * pnpm smoke — runs the agent against the REAL services through the real code
+ * paths and prints a short, secret-free report.
+ *
+ *   a) a chat query (AgentOptions.build('chat') + query(), as ChatController does)
+ *   b) the run-brief consumer's agent run for the enabled topics (NOT saved)
+ *   c) an error probe: a chat query that makes a tool fail (unknown ticker),
+ *      to observe which hook event fires for an MCP isError result
+ *   d) a pruner probe: get_quote with an extra outputPruner capped at 40 chars,
+ *      to check that updatedToolOutput (a string) reaches the model
+ *
+ * Prints: tools called (arguments with email addresses masked), result subtype,
+ * turns, duration and the final text / structured output. Never tokens, never
+ * email bodies (tool results are reported by size and error line only).
+ *
+ * Needs Postgres reachable from the host. If DATABASE_URL points at the
+ * compose service name "postgres", the script uses 127.0.0.1 instead, so
+ * publish the port first with the dev overlay:
+ *   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d postgres
+ */
+import 'reflect-metadata';
+import { existsSync } from 'node:fs';
+import { Module } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import {
+  AgentModule,
+  AgentOptions,
+  checkInit,
+  loadSdk,
+  observe,
+  outputPrunerHook,
+  type HookCallback,
+  type RunObserver,
+  type SdkMessage,
+} from '@agent/agent';
+import { agentEnvSchema, validateEnv } from '@agent/contracts';
+import { DbModule } from '@agent/db';
+import { AdaptersModule } from '../src/adapters/adapters.module';
+import { RunBriefConsumer } from '../src/jobs/run-brief.consumer';
+
+const CHAT_PROMPT =
+  "What's NVDA's price today, and is there anything about deadlines in my university inbox this week?";
+const PRUNER_PROBE_PROMPT =
+  'Call get_quote for AAPL once and quote the raw tool output back to me verbatim, nothing else.';
+const ERROR_PROBE_PROMPT =
+  'Get the quote for the ticker ZZZZQX with the get_quote tool and tell me what the tool returned.';
+
+// --- output hygiene ---------------------------------------------------------------
+
+const EMAIL = /([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*@([A-Za-z0-9-]+\.)*([A-Za-z]{2,})\b/g;
+/** lindqvist@uni.example.edu -> l***@***.edu */
+const mask = (text: string) =>
+  text.replace(EMAIL, (_m, first: string, _d, tld: string) => `${first}***@***.${tld}`);
+const short = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+// --- what we record per run ---------------------------------------------------------
+
+interface HookSeen {
+  event: string;
+  tool: string;
+  responseShape?: string;
+  isError?: boolean;
+  /** PostToolUseFailure: shape and first line of `error`. */
+  error?: string;
+}
+
+interface RunReport {
+  init?: { model: string; tools: number; skills: string[]; mcp: string };
+  calls: string[];
+  results: string[];
+  hooks: HookSeen[];
+  result?: {
+    subtype: string;
+    turns: number;
+    durationMs: number;
+    text: string;
+    structured?: unknown;
+  };
+}
+
+/** Describes a value's shape without its content: string(123) / array[text] / object{content,…}. */
+function shapeOf(v: unknown): string {
+  if (typeof v === 'string') return `string(${v.length})`;
+  if (Array.isArray(v)) {
+    return `array[${v.map((x) => (x && typeof x === 'object' && 'type' in x ? String(x.type) : typeof x)).join(',')}]`;
+  }
+  if (v && typeof v === 'object') return `object{${Object.keys(v).join(',')}}`;
+  return typeof v;
+}
+
+function observer(report: RunReport): RunObserver {
+  const record =
+    (event: string): HookCallback =>
+    async (input) => {
+      const i = input as Record<string, unknown>;
+      const response = i.tool_response;
+      const isError =
+        response && typeof response === 'object' && 'isError' in response
+          ? Boolean((response as { isError?: unknown }).isError)
+          : undefined;
+      report.hooks.push({
+        event,
+        tool: String(i.tool_name),
+        responseShape: event === 'PostToolUse' ? shapeOf(response) : undefined,
+        isError,
+        error:
+          event === 'PostToolUseFailure'
+            ? `${shapeOf(i.error)} "${mask(short(String(i.error ?? '').split('\n')[0] ?? '', 100))}"`
+            : undefined,
+      });
+      return {};
+    };
+  return {
+    hooks: {
+      PostToolUse: [{ matcher: '^mcp__agent__', hooks: [record('PostToolUse')] }],
+      PostToolUseFailure: [{ matcher: '^mcp__agent__', hooks: [record('PostToolUseFailure')] }],
+    },
+    onMessage: (m) => collect(report, m),
+  };
+}
+
+function collect(report: RunReport, m: SdkMessage): void {
+  if (m.type === 'system' && m.subtype === 'init') {
+    const mcp = m.mcp_servers.find((s) => s.name === 'agent');
+    report.init = {
+      model: m.model,
+      tools: m.tools.length,
+      skills: m.skills,
+      mcp: mcp?.status ?? 'missing',
+    };
+    return;
+  }
+  const sub =
+    m.type !== 'result' && 'parent_tool_use_id' in m && m.parent_tool_use_id
+      ? '  [researcher] '
+      : '';
+  if (m.type === 'assistant') {
+    for (const b of m.message.content) {
+      if (b.type === 'tool_use')
+        report.calls.push(`${sub}${b.name} ${mask(JSON.stringify(b.input))}`);
+    }
+    return;
+  }
+  if (m.type === 'user' && Array.isArray(m.message.content)) {
+    for (const b of m.message.content) {
+      if (b.type !== 'tool_result') continue;
+      const text = Array.isArray(b.content)
+        ? b.content.map((c) => ('text' in c ? c.text : '')).join('')
+        : String(b.content ?? '');
+      report.results.push(
+        b.is_error
+          ? `${sub}ERROR ${mask(short(text.split('\n').slice(0, 2).join(' | ')))}`
+          : `${sub}ok (${text.length} chars)`,
+      );
+    }
+    return;
+  }
+  if (m.type === 'result') {
+    report.result = {
+      subtype: m.subtype,
+      turns: m.num_turns,
+      durationMs: m.duration_ms,
+      text: m.subtype === 'success' ? m.result : m.errors.join('; '),
+      structured: m.subtype === 'success' ? m.structured_output : undefined,
+    };
+  }
+}
+
+function print(title: string, r: RunReport, extra?: string): void {
+  console.log(`\n=== ${title} ===`);
+  if (r.init) {
+    console.log(`init: model=${r.init.model} tools=${r.init.tools} mcp(agent)=${r.init.mcp}`);
+    console.log(`skills: ${r.init.skills.join(', ')}`);
+  }
+  console.log('tools called:');
+  for (const c of r.calls) console.log(`  - ${c}`);
+  if (r.calls.length === 0) console.log('  (none)');
+  console.log('tool results:');
+  for (const x of r.results) console.log(`  - ${x}`);
+  console.log('hooks seen (mcp__agent__*):');
+  for (const h of r.hooks) {
+    console.log(
+      `  - ${h.event} ${h.tool}${h.responseShape ? ` tool_response=${h.responseShape}` : ''}${h.isError !== undefined ? ` isError=${h.isError}` : ''}${h.error ? ` error=${h.error}` : ''}`,
+    );
+  }
+  if (r.result) {
+    const { subtype, turns, durationMs } = r.result;
+    console.log(`result: ${subtype}, turns=${turns}, duration=${(durationMs / 1000).toFixed(1)}s`);
+    console.log('final:');
+    console.log(mask(extra ?? r.result.text));
+  } else {
+    console.log('result: (none)');
+  }
+}
+
+// --- wiring ---------------------------------------------------------------------------
+
+@Module({
+  imports: [DbModule, AdaptersModule, AgentModule],
+  providers: [RunBriefConsumer],
+})
+class SmokeModule {}
+
+function useHostDatabase(): void {
+  const url = new URL(process.env.DATABASE_URL ?? '');
+  if (url.hostname === 'postgres' && !existsSync('/.dockerenv')) {
+    url.hostname = '127.0.0.1';
+    process.env.DATABASE_URL = url.toString();
+    console.log('db: compose host "postgres" -> 127.0.0.1 (needs docker-compose.dev.yml)');
+  }
+}
+
+async function chat(
+  agentOptions: AgentOptions,
+  prompt: string,
+  extra: RunObserver['hooks'] = {},
+): Promise<RunReport> {
+  const report: RunReport = { calls: [], results: [], hooks: [] };
+  const obs = observer(report);
+  const { query } = await loadSdk();
+  const options = observe(observe(await agentOptions.build('chat'), obs), { hooks: extra });
+  try {
+    for await (const m of query({ prompt, options })) {
+      obs.onMessage?.(m);
+      checkInit(m, options);
+    }
+  } catch (err) {
+    if (!report.result) throw err;
+  }
+  return report;
+}
+
+async function main(): Promise<void> {
+  validateEnv(agentEnvSchema, process.env); // fail fast; messages name variables only
+  useHostDatabase();
+
+  const app = await NestFactory.createApplicationContext(SmokeModule, {
+    logger: ['error', 'warn', 'log'],
+  });
+  let failed = false;
+  try {
+    const agentOptions = app.get(AgentOptions);
+
+    const a = await chat(agentOptions, CHAT_PROMPT);
+    print(`a) chat: "${CHAT_PROMPT}"`, a);
+    failed ||= a.result?.subtype !== 'success';
+
+    const b: RunReport = { calls: [], results: [], hooks: [] };
+    let briefText: string | undefined;
+    try {
+      const brief = await app
+        .get(RunBriefConsumer)
+        .produce({ trigger: 'manual', requestedAt: new Date().toISOString() }, observer(b));
+      briefText = brief
+        ? `${brief.markdown}\n\nflagged: ${JSON.stringify(brief.flagged)}`
+        : '(no enabled topics)';
+    } catch (err) {
+      failed = true;
+      briefText = `brief failed: ${err instanceof Error ? err.message : String(err)}`;
+    }
+    print('b) run-brief (enabled topics, not saved)', b, briefText);
+    failed ||= b.result?.subtype !== 'success';
+
+    const c = await chat(agentOptions, ERROR_PROBE_PROMPT);
+    print('c) error probe: unknown ticker', c);
+
+    const d = await chat(agentOptions, PRUNER_PROBE_PROMPT, {
+      PostToolUse: [{ matcher: '^mcp__agent__get_quote$', hooks: [outputPrunerHook(40)] }],
+    });
+    print('d) pruner probe: get_quote output cut to 40 chars', d);
+  } finally {
+    await app.close();
+  }
+  process.exitCode = failed ? 1 : 0;
+}
+
+main().catch((err: unknown) => {
+  console.error(`smoke failed: ${err instanceof Error ? err.message : String(err)}`);
+  process.exitCode = 1;
+});

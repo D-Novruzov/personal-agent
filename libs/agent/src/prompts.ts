@@ -30,7 +30,9 @@ export class PromptLoader {
   load(file: string): string {
     let text = this.cache.get(file);
     if (text === undefined) {
-      text = readFileSync(join(this.dir, file), 'utf8').trim().replaceAll('{{agentName}}', AGENT_NAME);
+      text = readFileSync(join(this.dir, file), 'utf8')
+        .trim()
+        .replaceAll('{{agentName}}', AGENT_NAME);
       this.cache.set(file, text);
     }
     return text;

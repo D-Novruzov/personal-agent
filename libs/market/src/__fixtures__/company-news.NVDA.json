@@ -1,0 +1,90 @@
+[
+  {
+    "category": "company",
+    "datetime": 1796670000,
+    "headline": "Nvidia unveils new data-center chip",
+    "id": 1000,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/a"
+  },
+  {
+    "category": "company",
+    "datetime": 1796669000,
+    "headline": "NVIDIA UNVEILS NEW DATA-CENTER CHIP ",
+    "id": 1001,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/a-syndicated"
+  },
+  {
+    "category": "company",
+    "datetime": 1796660000,
+    "headline": "Analysts raise Nvidia price target",
+    "id": 1002,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/b"
+  },
+  {
+    "category": "company",
+    "datetime": 1796650000,
+    "headline": "Nvidia supplier reports strong quarter",
+    "id": 1003,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/c"
+  },
+  {
+    "category": "company",
+    "datetime": 1796640000,
+    "headline": "Chip stocks slip as yields rise",
+    "id": 1004,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/d"
+  },
+  {
+    "category": "company",
+    "datetime": 1796630000,
+    "headline": "Nvidia to present at tech conference",
+    "id": 1005,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/e"
+  },
+  {
+    "category": "company",
+    "datetime": 1796620000,
+    "headline": "Nvidia shares in focus ahead of earnings",
+    "id": 1006,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/f"
+  },
+  {
+    "category": "company",
+    "datetime": 1796610000,
+    "headline": "Duplicate URL different headline",
+    "id": 1007,
+    "image": "",
+    "related": "NVDA",
+    "source": "Example Wire",
+    "summary": "\u2026",
+    "url": "https://news.example/b"
+  }
+]

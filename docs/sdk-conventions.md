@@ -65,8 +65,8 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
 | `hooks: { PreToolUse: [{ matcher, hooks: [cb], onFailure: 'block' }] }`, callbacks typed `HookCallback` `(input, toolUseID, { signal })`                                                                                                                                                      | `agent-options.ts`, `libs/agent/src/hooks/*` |
 | sendGuard (matcher `mcp__agent__send_email`): execute-action → `allow` only on exact match with the APPROVED row, else `deny` + reason; scheduled → `deny`; chat → no opinion (the handler only drafts). `onFailure: 'block'`: a crashing guard blocks the call instead of letting it through | `hooks/send-guard.ts`                        |
-| outputPruner: `PostToolUse`, matcher `^mcp__agent__`, replaces output with `hookSpecificOutput.updatedToolOutput`                                                                                                                                                                             | `hooks/output-pruner.ts`                     |
-| Status hook: `PostToolUse` + `PostToolUseFailure` on `send_email` → SENT / FAILED                                                                                                                                                                                                             | `hooks/action-status.ts`                     |
+| outputPruner: `PostToolUse`, matcher `^mcp__agent__`, `tool_response` is a string, replaced via `hookSpecificOutput.updatedToolOutput`                                                                                                                                                        | `hooks/output-pruner.ts`                     |
+| Status hook: `PostToolUse` → SENT, `PostToolUseFailure` (how `isError` arrives) → FAILED on `send_email`                                                                                                                                                                                      | `hooks/action-status.ts`                     |
 | Hooks run in parallel: each is self-contained, no ordering assumptions                                                                                                                                                                                                                        | all hooks                                    |
 | Always return an object (returning nothing counts as a failure)                                                                                                                                                                                                                               | all hooks                                    |
 | **Rules that must always hold are enforced in hooks and permissions, never only in prompts**                                                                                                                                                                                                  | `CLAUDE.md`                                  |
@@ -133,6 +133,28 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
   init message rather than with a free startup probe.
 - **`recall` annotations.** It's classed as write-reversible by the spec but never writes, so it's
   annotated `readOnlyHint: true` — the docs require annotations to match what the handler does.
-- **Unverified until a real run:** whether an MCP `isError` result fires `PostToolUse` or
-  `PostToolUseFailure` (the status hook handles both), and the exact shape of `tool_response` the
-  pruner receives for MCP tools (it handles strings, `{ content }` and `{ structuredContent }`).
+
+## Verified against the real services (`pnpm smoke`, 2026-12-07)
+
+`apps/agent/scripts/smoke.ts` runs chat, the brief and two probes through the real code paths
+with diagnostic hooks attached (`observe()` only appends hooks). Findings, now reflected in code:
+
+- **Tool errors fire `PostToolUseFailure`, not `PostToolUse`.** An MCP tool that returns
+  `isError: true` triggers `PostToolUseFailure`, with our `fail()` text in `error` (a string) and
+  no `tool_response`. `PostToolUse` fires only for successful calls. The send-status hook now reads
+  it that way: `PostToolUse` → SENT, `PostToolUseFailure` → FAILED with `error`.
+- **The pruner receives a string.** In `PostToolUse`, `tool_response` for our MCP tools is a string
+  (the text the model sees). A string `updatedToolOutput` replaces it: probe (d) cut `get_quote` to
+  40 chars and the model saw exactly the cut text with the `…[truncated N chars]` marker. The
+  pruner now handles strings and serialises anything else as a safety net; the `{ content }` /
+  `{ structuredContent }` branches were removed.
+- **Skills load.** All five project skills appear in `system/init` in chat and scheduled runs,
+  next to Claude Code's bundled skills (the init list always includes those; the `skills` option
+  limits what the model may invoke). The scheduled brief invoked `Skill(morning-brief)` itself.
+- **Finnhub 403 is not an auth error.** Finnhub answers 401 for a bad key but 403 ("You don't have
+  access to this resource") for symbols or endpoints the plan doesn't cover (seen for an unknown
+  ticker). Mapping that to `auth` made the agent ask the user to re-authorise, so the Finnhub
+  adapter maps 403 to a non-retryable `upstream` error that names the symbol. Gmail keeps 401/403 →
+  `auth`.
+- Still not exercised live: `send_email` (the sender is a stub), so the SENT path of the status
+  hook is verified by the same `PostToolUse` behaviour as the other tools, not by a real send.

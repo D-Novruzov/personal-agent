@@ -19,6 +19,7 @@ import type {
 } from '@agent/core';
 import { runAlertsPayloadSchema, type RunAlertsPayload } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
+import { schedulerEnv } from '../config/env';
 
 const num = async (settings: SettingsRepository, key: string, fallback: number) => {
   const v = (await settings.get(key))?.value;
@@ -33,8 +34,8 @@ const num = async (settings: SettingsRepository, key: string, fallback: number) 
 @Injectable()
 export class DailyAlertsJob extends ScheduledJob<RunAlertsPayload> {
   readonly name = JOB_NAMES.DAILY_ALERTS_TICK;
-  // 21:00 UTC Mon–Fri, after the US close.
-  readonly cron = process.env.DAILY_ALERTS_CRON ?? '0 21 * * 1-5';
+  // DAILY_ALERTS_CRON, default 21:00 every day, in SCHEDULER_TZ (default Asia/Tbilisi).
+  readonly cron = schedulerEnv().DAILY_ALERTS_CRON;
   readonly target = JOB_NAMES.RUN_ALERTS;
 
   constructor(
