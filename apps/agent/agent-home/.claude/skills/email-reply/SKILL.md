@@ -1,6 +1,6 @@
 ---
 name: email-reply
-description: Draft a reply to an email in the user's voice. The draft goes to the Approvals screen through send_email and is only sent after the user approves it. Use when the user asks to reply to, answer or respond to an email.
+description: Draft a reply to an email in the user's voice. The draft is created through send_email and is only sent after the user taps Approve on it in the app. Use when the user asks to reply to, answer or respond to an email.
 ---
 
 # Email reply
@@ -19,7 +19,7 @@ A short, correct plain-text reply the user can approve without editing.
 1. Read the email you are replying to with `get_email`.
 2. Write a reply that answers exactly what was asked. If you need information you don't have, ask the user instead of guessing.
 3. Reply from the account the email arrived in; set `to` to the sender, `replyThreadId` to the email's threadId, keep the subject with "Re: ".
-4. Call `send_email` once. Tell the user the draft is waiting in Approvals. Never say it was sent.
+4. Call `send_email` once. Tell the user the draft is waiting for approval: they tap Approve on it (Dashboard or Approvals). Never say it was sent.
 
 ## Output format
 

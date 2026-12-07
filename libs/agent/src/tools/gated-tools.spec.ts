@@ -27,7 +27,9 @@ describe('send_email handler', () => {
     const [tool] = gatedTools({ actions, sender } as unknown as ToolDeps);
     const out = await tool!.handler(args, { mode: 'chat' });
     expect(out.isError).toBeUndefined();
-    expect(text(out)).toMatch(/waiting in Approvals; nothing has been sent/);
+    expect(text(out)).toMatch(
+      /waiting for approval \(under Pending drafts on the Dashboard and in Approvals\); nothing has been sent/,
+    );
     expect(sender.sent).toHaveLength(0);
     const pending = await actions.listByStatus('PENDING');
     expect(pending).toHaveLength(1);

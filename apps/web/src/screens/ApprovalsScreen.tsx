@@ -1,24 +1,15 @@
 import { useState } from 'react';
-import {
-  usePendingActions,
-  useApproveAction,
-  useRejectAction,
-  useUpdateAction,
-} from '../hooks/queries';
+import { usePendingActions, useRejectAction, useUpdateAction } from '../hooks/queries';
 import { AccountBadge } from '../components/AccountBadge';
-import type { Action, Account, EmailActionPayload } from '../api/types';
-
-const ACCOUNT_LABEL: Record<Account, string> = {
-  PERSONAL: 'Personal',
-  UNIVERSITY: 'University',
-};
+import { ConfirmSendDialog } from '../components/ConfirmSendDialog';
+import type { Action, EmailActionPayload } from '../api/types';
 
 export function ApprovalsScreen() {
   const { data: actions, isLoading } = usePendingActions();
   const [confirming, setConfirming] = useState<Action | null>(null);
 
   return (
-    <div className="p-4">
+    <div className="mx-auto w-full max-w-3xl p-4 sm:p-6">
       <h1 className="mb-4 text-xl font-semibold">Approvals</h1>
 
       {isLoading && <p className="text-sm text-slate-400">Loading…</p>}
@@ -32,9 +23,7 @@ export function ApprovalsScreen() {
         ))}
       </div>
 
-      {confirming && (
-        <ConfirmDialog action={confirming} onClose={() => setConfirming(null)} />
-      )}
+      {confirming && <ConfirmSendDialog action={confirming} onClose={() => setConfirming(null)} />}
     </div>
   );
 }
@@ -49,7 +38,9 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
     <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
       <div className="mb-2 flex items-center gap-2">
         <AccountBadge account={action.account} />
-        <span className="text-xs text-slate-400">{new Date(action.createdAt).toLocaleString()}</span>
+        <span className="text-xs text-slate-400">
+          {new Date(action.createdAt).toLocaleString()}
+        </span>
       </div>
 
       {editing ? (
@@ -60,7 +51,13 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
               className="mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-2 py-1 text-sm dark:border-slate-700"
               value={draft.to.join(', ')}
               onChange={(e) =>
-                setDraft({ ...draft, to: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })
+                setDraft({
+                  ...draft,
+                  to: e.target.value
+                    .split(',')
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                })
               }
             />
           </label>
@@ -80,9 +77,14 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
               onChange={(e) => setDraft({ ...draft, body: e.target.value })}
             />
           </label>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
-              onClick={() => update.mutate({ id: action.id, payload: draft }, { onSuccess: () => setEditing(false) })}
+              onClick={() =>
+                update.mutate(
+                  { id: action.id, payload: draft },
+                  { onSuccess: () => setEditing(false) },
+                )
+              }
               className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm text-white dark:bg-white dark:text-slate-900"
             >
               Save
@@ -105,25 +107,26 @@ function ActionCard({ action, onApprove }: { action: Action; onApprove: () => vo
             {action.payload.cc && <Field label="Cc" value={action.payload.cc.join(', ')} />}
             <Field label="Subject" value={action.payload.subject} />
           </dl>
-          <pre className="mt-2 whitespace-pre-wrap rounded-lg bg-slate-50 p-3 font-sans text-sm dark:bg-slate-900">
+          <pre className="mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 font-sans text-sm dark:bg-slate-900">
             {action.payload.body}
           </pre>
-          <div className="mt-3 flex gap-2">
+          <div className="mt-3 flex flex-wrap gap-2">
             <button
               onClick={onApprove}
-              className="rounded-lg bg-green-600 px-4 py-1.5 text-sm font-medium text-white"
+              className="min-h-11 flex-1 rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white sm:flex-none"
             >
               Approve
             </button>
             <button
               onClick={() => reject.mutate(action.id)}
-              className="rounded-lg border border-slate-300 px-4 py-1.5 text-sm dark:border-slate-700"
+              disabled={reject.isPending}
+              className="min-h-11 flex-1 rounded-lg border border-slate-300 px-4 py-2 text-sm disabled:opacity-50 sm:flex-none dark:border-slate-700"
             >
               Reject
             </button>
             <button
               onClick={() => setEditing(true)}
-              className="rounded-lg px-4 py-1.5 text-sm text-slate-500"
+              className="min-h-11 rounded-lg px-4 py-2 text-sm text-slate-500"
             >
               Edit
             </button>
@@ -139,51 +142,6 @@ function Field({ label, value }: { label: string; value: string }) {
     <div className="flex gap-2">
       <dt className="w-16 shrink-0 text-slate-400">{label}</dt>
       <dd className="min-w-0 break-words">{value}</dd>
-    </div>
-  );
-}
-
-/**
- * Confirmation before sending. MUST show the sending account and recipients
- * (defence against sending from the wrong mailbox). Tap only — never voice.
- */
-function ConfirmDialog({ action, onClose }: { action: Action; onClose: () => void }) {
-  const approve = useApproveAction();
-  return (
-    <div
-      className="fixed inset-0 z-20 flex items-center justify-center bg-black/50 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Confirm send"
-    >
-      <div className="w-full max-w-sm rounded-2xl bg-white p-5 dark:bg-slate-900">
-        <h2 className="text-lg font-semibold">Send this email?</h2>
-        <p className="mt-2 text-sm">
-          Sending from your{' '}
-          <strong>{ACCOUNT_LABEL[action.account]}</strong> account.
-        </p>
-        <div className="mt-1">
-          <AccountBadge account={action.account} />
-        </div>
-        <p className="mt-3 text-sm text-slate-500">To:</p>
-        <ul className="list-disc pl-5 text-sm">
-          {action.payload.to.map((r) => (
-            <li key={r}>{r}</li>
-          ))}
-        </ul>
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-slate-500">
-            Cancel
-          </button>
-          <button
-            onClick={() => approve.mutate(action.id, { onSuccess: onClose })}
-            disabled={approve.isPending}
-            className="rounded-lg bg-green-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
-          >
-            Confirm &amp; send
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

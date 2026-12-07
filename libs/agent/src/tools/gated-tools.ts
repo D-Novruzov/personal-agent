@@ -19,11 +19,11 @@ export function gatedTools(deps: ToolDeps): ToolDefinition<any>[] {
     name: TOOL.SEND_EMAIL,
     autonomy: 'gated',
     description: [
-      'Draft an email for the user to approve. Nothing is sent until the user taps Approve in the app.',
+      'Draft an email for the user to approve. It appears under Pending drafts on the Dashboard and in Approvals; nothing is sent until the user taps Approve and confirms.',
       'Use it when the user asks you to write, reply to or send an email.',
       'Do NOT use it to look up emails, and do NOT tell the user it was sent — it is only a draft.',
       'Input: account to send from, recipients, optional cc, subject, plain-text body, replyThreadId when replying.',
-      'Returns the action id of the draft, waiting in the Approvals screen.',
+      "Returns the action id of the draft, waiting for the user's approval.",
     ].join('\n'),
     inputShape: sendEmailArgsShape,
     handler: (args, ctx) =>
@@ -33,7 +33,7 @@ export function gatedTools(deps: ToolDeps): ToolDefinition<any>[] {
         if (ctx.mode === 'chat') {
           const action = await deps.actions.create({ type: 'SEND_EMAIL', account, payload });
           return ok(
-            `Draft saved as action ${action.id}. It is waiting in Approvals; nothing has been sent.`,
+            `Draft saved as action ${action.id}. It is waiting for approval (under Pending drafts on the Dashboard and in Approvals); nothing has been sent.`,
           );
         }
 
