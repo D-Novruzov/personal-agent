@@ -50,18 +50,22 @@ export const chatToolEventSchema = z.object({
 });
 export const chatDoneEventSchema = z.object({ sessionId: z.string() });
 export const chatErrorEventSchema = z.object({ message: z.string() });
+/** The sessionId sent could not be resumed; the reply continues in a new session. */
+export const chatResetEventSchema = z.object({ message: z.string() });
 
 export type ChatTokenEvent = z.infer<typeof chatTokenEventSchema>;
 export type ChatToolEvent = z.infer<typeof chatToolEventSchema>;
 export type ChatDoneEvent = z.infer<typeof chatDoneEventSchema>;
 export type ChatErrorEvent = z.infer<typeof chatErrorEventSchema>;
+export type ChatResetEvent = z.infer<typeof chatResetEventSchema>;
 
 /** Discriminated union of the parsed SSE events (post-parse, client-side). */
 export type ChatEvent =
   | { type: 'token'; data: ChatTokenEvent }
   | { type: 'tool'; data: ChatToolEvent }
   | { type: 'done'; data: ChatDoneEvent }
-  | { type: 'error'; data: ChatErrorEvent };
+  | { type: 'error'; data: ChatErrorEvent }
+  | { type: 'reset'; data: ChatResetEvent };
 
 /** Maps an SSE `event:` name to the schema that validates its `data:`. */
 export const chatEventSchemas = {
@@ -69,6 +73,7 @@ export const chatEventSchemas = {
   tool: chatToolEventSchema,
   done: chatDoneEventSchema,
   error: chatErrorEventSchema,
+  reset: chatResetEventSchema,
 } as const;
 
 // ---- GET /api/actions , POST/PATCH/approve/reject --------------------------

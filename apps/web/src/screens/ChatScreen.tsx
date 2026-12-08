@@ -38,7 +38,7 @@ export function ChatScreen() {
           onClick={chat.newSession}
           className="rounded-lg px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
         >
-          New session
+          New chat
         </button>
       </div>
 
@@ -48,18 +48,24 @@ export function ChatScreen() {
             Ask about your email, markets, or deadlines.
           </p>
         )}
-        {chat.messages.map((m) => (
-          <div
-            key={m.id}
-            className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm ${
-              m.role === 'user'
-                ? 'ml-auto bg-blue-600 text-white'
-                : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
-            }`}
-          >
-            {m.text || <span className="opacity-60">…</span>}
-          </div>
-        ))}
+        {chat.messages.map((m) =>
+          m.role === 'notice' ? (
+            <p key={m.id} role="note" className="text-center text-xs text-slate-400">
+              {m.text}
+            </p>
+          ) : (
+            <div
+              key={m.id}
+              className={`max-w-[85%] rounded-2xl px-3.5 py-2 text-sm ${
+                m.role === 'user'
+                  ? 'ml-auto bg-blue-600 text-white'
+                  : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100'
+              }`}
+            >
+              {m.text || <span className="opacity-60">…</span>}
+            </div>
+          ),
+        )}
         {chat.tools.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {chat.tools.map((t) => (
@@ -77,7 +83,10 @@ export function ChatScreen() {
         )}
       </div>
 
-      <form onSubmit={submit} className="flex items-center gap-2 border-t border-slate-200 p-3 dark:border-slate-800">
+      <form
+        onSubmit={submit}
+        className="flex items-center gap-2 border-t border-slate-200 p-3 dark:border-slate-800"
+      >
         {speech.supported && (
           <button
             type="button"

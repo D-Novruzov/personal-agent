@@ -7,6 +7,7 @@ import { ApiClientProvider } from '../api';
 import { MockApiClient } from '../api/mock-client';
 import { ThemeProvider } from '../components/ThemeProvider';
 import { DashboardScreen } from './DashboardScreen';
+import { ChatProvider } from '../hooks/ChatProvider';
 
 beforeAll(() => {
   // jsdom has no matchMedia; ThemeProvider reads it for the initial theme.
@@ -29,9 +30,11 @@ function renderDashboard() {
     <QueryClientProvider client={client}>
       <ApiClientProvider value={api}>
         <ThemeProvider>
-          <MemoryRouter>
-            <DashboardScreen />
-          </MemoryRouter>
+          <ChatProvider>
+            <MemoryRouter>
+              <DashboardScreen />
+            </MemoryRouter>
+          </ChatProvider>
         </ThemeProvider>
       </ApiClientProvider>
     </QueryClientProvider>,

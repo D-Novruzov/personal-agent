@@ -179,5 +179,8 @@ function dispatch(event: ReturnType<typeof toChatEvent>, handlers: ChatHandlers)
     case 'error':
       handlers.onError(event.data.message);
       break;
+    case 'reset':
+      handlers.onReset?.(event.data.message);
+      break;
   }
 }

@@ -1095,6 +1095,16 @@ function DashboardScreen() {
                 <h1 className="text-sm font-semibold" style={{ color: palette.text }}>
                   {AGENT_NAME}
                 </h1>
+                {chat.messages.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={chat.newSession}
+                    className="ml-auto rounded-md border px-2 py-0.5 text-[11px]"
+                    style={{ borderColor: palette.border, color: palette.secondary }}
+                  >
+                    New chat
+                  </button>
+                )}
               </div>
               <p className="mt-1 text-xs" style={{ color: palette.muted }}>
                 Your personal agent: responses and summaries come from {AGENT_NAME}.
@@ -1106,23 +1116,34 @@ function DashboardScreen() {
                   Ask {AGENT_NAME} about your email, markets, or deadlines.
                 </p>
               )}
-              {chat.messages.map((message) => (
-                <div
-                  key={message.id}
-                  className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
-                >
-                  <div
-                    className="max-w-[90%] whitespace-pre-wrap break-words rounded-xl border px-3.5 py-3 text-sm leading-6 lg:text-xs lg:leading-5"
-                    style={{
-                      backgroundColor: message.role === 'user' ? palette.elevated : palette.bg,
-                      color: message.role === 'user' ? palette.text : palette.secondary,
-                      borderColor: palette.border,
-                    }}
+              {chat.messages.map((message) =>
+                message.role === 'notice' ? (
+                  <p
+                    key={message.id}
+                    role="note"
+                    className="text-center text-[11px]"
+                    style={{ color: palette.muted }}
                   >
-                    {message.text || '…'}
+                    {message.text}
+                  </p>
+                ) : (
+                  <div
+                    key={message.id}
+                    className={`flex ${message.role === 'user' ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className="max-w-[90%] whitespace-pre-wrap break-words rounded-xl border px-3.5 py-3 text-sm leading-6 lg:text-xs lg:leading-5"
+                      style={{
+                        backgroundColor: message.role === 'user' ? palette.elevated : palette.bg,
+                        color: message.role === 'user' ? palette.text : palette.secondary,
+                        borderColor: palette.border,
+                      }}
+                    >
+                      {message.text || '…'}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ),
+              )}
               {chat.tools.map((tool) => (
                 <p
                   key={`${tool.name}-${tool.status}`}

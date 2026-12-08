@@ -5,7 +5,8 @@ export type ChatEvent =
   | { type: 'token'; text: string }
   | { type: 'tool'; name: string; status: 'start' | 'done' | 'error' }
   | { type: 'done'; sessionId: string }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string }
+  | { type: 'reset'; message: string };
 
 /**
  * Translates SDK messages into chat SSE events. Only the main thread is

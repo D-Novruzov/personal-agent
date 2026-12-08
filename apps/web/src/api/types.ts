@@ -32,4 +32,6 @@ export interface ChatHandlers {
   onTool: (name: string, status: 'start' | 'done' | 'error') => void;
   onDone: (sessionId: string) => void;
   onError: (message: string) => void;
+  /** The session could not be resumed; the reply continues in a new one. */
+  onReset?: (message: string) => void;
 }
