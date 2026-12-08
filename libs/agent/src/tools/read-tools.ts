@@ -13,6 +13,35 @@ const DAY = 86_400_000;
 /** Appended to search queries unless includeSent: the user's own mail is not an inbox item. */
 export const EXCLUDE_SENT = '-in:sent -from:me';
 
+const snippetChars = (limit: number) => (limit > 10 ? 80 : 160);
+/** Short list fields: cut with an ellipsis (no "[truncated n chars]" note per row). */
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * Keeps a newest-first message list within LIMITS.searchResult. Rather than
+ * letting a cut-off JSON drop the oldest rows silently, it drops them itself
+ * and says how many are missing and how to see them.
+ */
+export function fitMessageList<T extends { date: string }>(
+  rows: T[],
+  maxChars: number = LIMITS.searchResult,
+): { messages: T[]; omitted?: number; next?: string } {
+  const kept = [...rows];
+  const size = () => JSON.stringify({ messages: kept, omitted: 99, next: 'x'.repeat(160) }).length;
+  while (kept.length > 1 && size() > maxChars) kept.pop();
+  const omitted = rows.length - kept.length;
+  if (omitted === 0) return { messages: kept };
+  // Gmail's before: is exclusive, so use the day after the oldest row shown
+  // (rows from that day may repeat; that is harmless).
+  const dayAfter = new Date(Date.parse(`${kept.at(-1)!.date.slice(0, 10)}T00:00:00Z`) + DAY);
+  const before = dayAfter.toISOString().slice(0, 10).replaceAll('-', '/');
+  return {
+    messages: kept,
+    omitted,
+    next: `${omitted} older message(s) did not fit. To see them, search again with the same query plus "before:${before}".`,
+  };
+}
+
 /** Facts about a move, phrased so nothing suggests an alert or notification happened. */
 export function quoteSummary(q: {
   symbol: string;
@@ -94,7 +123,7 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
       'Use it to find emails: unread mail, mail from a sender, mail about a topic or in a date range.',
       'Do NOT use it to read an email — call get_email with an id from these results.',
       'By default the user\'s own sent messages are excluded (the tool appends "-in:sent -from:me"): they are not inbox items. Set includeSent only when the user asks about mail they sent.',
-      'Input: account, a Gmail query (e.g. "is:unread newer_than:1d", "from:lindqvist subject:report"), optional max, optional includeSent.',
+      'Input: account, a Gmail query (e.g. "in:inbox -from:me newer_than:15d", "from:lindqvist subject:report"), optional max (default 10; up to 50 for a deadline scan), optional includeSent.',
       'Returns { messages: [{ id, threadId, date, from, subject, snippet }] }, newest first.',
     ].join('\n'),
     inputShape: {
@@ -102,14 +131,14 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
       query: z
         .string()
         .min(1)
-        .describe('Gmail search syntax, e.g. "is:unread newer_than:2d" or "from:prof@uni.edu"'),
+        .describe('Gmail search syntax, e.g. "in:inbox -from:me newer_than:15d" or "from:prof@uni.edu"'),
       max: z
         .number()
         .int()
         .min(1)
-        .max(10)
+        .max(50)
         .optional()
-        .describe('How many messages to return (default 10, max 10)'),
+        .describe('How many messages to return (default 10, max 50)'),
       includeSent: z
         .boolean()
         .optional()
@@ -120,17 +149,18 @@ export function readTools(deps: ToolDeps): ToolDefinition<any>[] {
     handler: ({ account, query, max, includeSent }) =>
       attempt(async () => {
         const q = includeSent ? query : `${query} ${EXCLUDE_SENT}`;
-        const found = await withReauth(deps, () => deps.mail.search(account, q, max ?? 10));
-        return data({
-          messages: found.slice(0, 10).map((m) => ({
-            id: m.id,
-            threadId: m.threadId,
-            date: isoDate(m.date),
-            from: m.from,
-            subject: m.subject,
-            snippet: truncate(squash(m.snippet), 160),
-          })),
-        });
+        const limit = max ?? 10;
+        const found = await withReauth(deps, () => deps.mail.search(account, q, limit));
+        const rows = found.slice(0, limit).map((m) => ({
+          id: m.id,
+          threadId: m.threadId,
+          date: isoDate(m.date),
+          from: clip(m.from, limit > 10 ? 50 : 80),
+          subject: clip(m.subject, 120),
+          // Long lists (deadline scans) get shorter snippets so all rows fit.
+          snippet: clip(squash(m.snippet), snippetChars(limit)),
+        }));
+        return data(fitMessageList(rows), LIMITS.searchResult);
       }),
   };
 

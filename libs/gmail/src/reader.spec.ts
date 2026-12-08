@@ -41,10 +41,10 @@ describe('GmailRestMailReader.search', () => {
     const { fetchFn, calls } = fakeGmail();
     const reader = new GmailRestMailReader(tokens, { fetchFn });
 
-    const found = await reader.search('UNIVERSITY', 'is:unread newer_than:7d', 50);
+    const found = await reader.search('UNIVERSITY', 'is:unread newer_than:7d', 500);
 
     expect(calls[0]!.url.searchParams.get('q')).toBe('is:unread newer_than:7d');
-    expect(calls[0]!.url.searchParams.get('maxResults')).toBe('10'); // capped at 10
+    expect(calls[0]!.url.searchParams.get('maxResults')).toBe('50'); // capped at 50
     expect(calls[1]!.url.searchParams.get('format')).toBe('metadata');
     expect(calls[1]!.url.searchParams.getAll('metadataHeaders')).toEqual([
       'From',

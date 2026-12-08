@@ -24,15 +24,16 @@ describe('SettingsService', () => {
     await expect(service.get()).resolves.toEqual({
       alertDropPctDefault: 5,
       deadlineWarningHours: 48,
+      deadlineScanDays: 15,
     });
   });
 
   it('persists only settings supported by the runtime', async () => {
     const repo = new FakeSettings();
     const service = new SettingsService(repo);
-    const updated = { alertDropPctDefault: 6, deadlineWarningHours: 36 };
+    const updated = { alertDropPctDefault: 6, deadlineWarningHours: 36, deadlineScanDays: 20 };
     await expect(service.update(updated)).resolves.toEqual(updated);
     await expect(service.get()).resolves.toEqual(updated);
-    expect(await repo.all()).toHaveLength(2);
+    expect(await repo.all()).toHaveLength(3);
   });
 });

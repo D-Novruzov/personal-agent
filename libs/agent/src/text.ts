@@ -2,8 +2,10 @@
 export const LIMITS = {
   /** Max size of any single tool result after the handler (handler-side trim). */
   toolResult: 6_000,
+  /** A search_emails result (up to 50 rows for a deadline scan); see fitMessageList. */
+  searchResult: 15_500,
   /** Hard cap enforced by the outputPruner hook on ANY tool result. */
-  prunedToolResult: 8_000,
+  prunedToolResult: 16_000,
   /** Max list items a tool returns. */
   listItems: 20,
 } as const;

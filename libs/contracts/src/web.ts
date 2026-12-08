@@ -136,6 +136,8 @@ export const settingsSchema = z.object({
   alertDropPctDefault: z.number().min(0).max(100),
   /** Hours before a deadline to start warning. */
   deadlineWarningHours: z.number().int().min(0),
+  /** Days of UNIVERSITY inbox mail (read or unread) the brief scans for deadlines. */
+  deadlineScanDays: z.number().int().min(1).max(60),
 });
 export type Settings = z.infer<typeof settingsSchema>;
 

@@ -11,7 +11,8 @@ import type {
 const API = 'https://gmail.googleapis.com/gmail/v1/users/me/messages';
 const SERVICE = 'Gmail';
 export const DEFAULT_BODY_MAX_CHARS = 4_000;
-const SEARCH_MAX = 10;
+const SEARCH_MAX = 50;
+const METADATA_CONCURRENCY = 5;
 
 export interface GmailReaderOptions {
   /** Body characters returned by get(); longer bodies are cut and marked. */
@@ -71,11 +72,18 @@ export class GmailRestMailReader implements MailReader {
 
     const meta = new URLSearchParams({ format: 'metadata' });
     for (const h of ['From', 'To', 'Subject', 'Date']) meta.append('metadataHeaders', h);
-    const messages = await Promise.all(
-      ids.map((m) =>
-        this.request<GmailMessage>(account, `${API}/${encodeURIComponent(m.id)}?${meta}`),
-      ),
-    );
+    // A few at a time: 50 parallel requests trip Gmail's per-user rate limit.
+    const messages: GmailMessage[] = [];
+    for (let i = 0; i < ids.length; i += METADATA_CONCURRENCY) {
+      const batch = ids.slice(i, i + METADATA_CONCURRENCY);
+      messages.push(
+        ...(await Promise.all(
+          batch.map((m) =>
+            this.request<GmailMessage>(account, `${API}/${encodeURIComponent(m.id)}?${meta}`),
+          ),
+        )),
+      );
+    }
     return messages.map(summary);
   }
 

@@ -20,10 +20,13 @@ export function ok(text: string): ToolResult {
  * receives the JSON and NOT the text blocks — so `structured` must carry
  * everything the agent needs. The text block is a fallback for other clients.
  */
-export function data(structured: Record<string, unknown>): ToolResult {
+export function data(
+  structured: Record<string, unknown>,
+  maxChars: number = LIMITS.toolResult,
+): ToolResult {
   const json = JSON.stringify(structured);
   return {
-    content: [{ type: 'text', text: truncate(json, LIMITS.toolResult) }],
+    content: [{ type: 'text', text: truncate(json, maxChars) }],
     structuredContent: structured,
   };
 }

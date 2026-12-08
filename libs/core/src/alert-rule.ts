@@ -58,3 +58,5 @@ export const alertKey = (kind: AlertKind, subject: string): string =>
 export const OVERDUE_MAX_DAYS = 7;
 export const DEFAULT_DROP_ALERT_PCT = 5;
 export const DEFAULT_DEADLINE_WARNING_HOURS = 48;
+/** Days of UNIVERSITY inbox (read or unread) scanned for deadlines. */
+export const DEFAULT_DEADLINE_SCAN_DAYS = 15;

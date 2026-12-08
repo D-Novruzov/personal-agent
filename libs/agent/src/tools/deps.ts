@@ -33,6 +33,7 @@ export interface ToolDeps {
 export const SETTING_KEYS = {
   alertDropPctDefault: 'alertDropPctDefault',
   deadlineWarningHours: 'deadlineWarningHours',
+  deadlineScanDays: 'deadlineScanDays',
 } as const;
 
 /** Settings-key prefix for remember/recall facts. */

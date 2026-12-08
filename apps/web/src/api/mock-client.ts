@@ -112,6 +112,7 @@ export class MockApiClient implements ApiClient {
   private settings: Settings = {
     alertDropPctDefault: 5,
     deadlineWarningHours: 48,
+    deadlineScanDays: 15,
   };
 
   async getLatestBrief(): Promise<Brief> {

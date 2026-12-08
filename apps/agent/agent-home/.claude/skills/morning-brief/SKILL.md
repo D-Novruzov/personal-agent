@@ -20,7 +20,7 @@ each topic allows — typically `get_company_news`, `get_earnings` (Markets) and
 
 1. Go through `<topics>` in order. For each, follow its instructions and skill.
 2. Keep only items that need attention (see the criteria in the system prompt). Do not list everything you looked at. The user's own sent messages are not inbox items: never mention them.
-3. Quizzes, exams, midterms and presentations inside the warning window go into `flagged`. Record each with `add_deadline` (via `deadline-extraction`) unless `<deadlines>` already has it with the same title and date.
+3. Deadlines: scan UNIVERSITY with the exact query in `<deadlines>` (read and unread, `max: 50`; never add `is:unread`), skip the emails `<deadlines>` lists as already recorded, and open only emails whose subject or snippet suggests a date or obligation (see `inbox-triage`). Record every deadline found with `add_deadline` (via `deadline-extraction`), however far away. Only those inside the warning window — quizzes, exams, midterms and presentations included — go into `flagged`.
 4. Use `<market>`, `<watchlist>` and `<deadlines>` from the task instead of re-fetching them. Flag exactly the tickers `<market>` marks `crossesThreshold yes`. When `<market>` says the markets are closed, the Markets section is `- Markets closed.` plus any earnings coming up.
 5. Only claim actions you performed in this run (e.g. "Deadline added" only after `add_deadline` returned `created: true`).
 6. Return the structured output: `markdown` (the brief) and `flagged` (every item that needs attention).

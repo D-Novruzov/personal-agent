@@ -4,6 +4,7 @@ import {
   ACTION_REPOSITORY,
   ALERT_SENT_REPOSITORY,
   BRIEF_REPOSITORY,
+  DEFAULT_DEADLINE_SCAN_DAYS,
   DEFAULT_TIME_ZONE,
   DEADLINE_REPOSITORY,
   MAIL_READER,
@@ -16,7 +17,13 @@ import {
 import type { ActionRepository, SettingsRepository } from '@agent/core';
 import { AgentOptions, type AgentOptionsConfig, type Fact } from './agent-options';
 import type { ToolRegistry } from './tool-registry';
-import { createToolRegistry, MEMORY_PREFIX, type ToolDeps } from './tools';
+import {
+  createToolRegistry,
+  MEMORY_PREFIX,
+  numberSetting,
+  SETTING_KEYS,
+  type ToolDeps,
+} from './tools';
 
 export const TOOL_REGISTRY = Symbol('ToolRegistry');
 
@@ -53,6 +60,8 @@ export function agentConfigFromEnv(
       researcher: get('AGENT_MODEL_RESEARCHER') ?? DEFAULT_SCHEDULED_MODEL,
     },
     facts: () => loadFacts(settings),
+    deadlineScanDays: () =>
+      numberSetting(settings, SETTING_KEYS.deadlineScanDays, DEFAULT_DEADLINE_SCAN_DAYS),
   };
 }
 

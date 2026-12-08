@@ -4,12 +4,14 @@ import {
   briefOutputJsonSchema,
   briefOutputSchema,
   checkInit,
+  deadlineScanQuery,
   loadSdk,
   numberSetting,
   PromptLoader,
   observe,
   prefetchMarket,
   renderMarket,
+  renderRecordedSources,
   SETTING_KEYS,
   type BriefOutput,
   type PrefetchOptions,
@@ -18,6 +20,7 @@ import {
 import {
   BRIEF_REPOSITORY,
   DEADLINE_REPOSITORY,
+  DEFAULT_DEADLINE_SCAN_DAYS,
   DEFAULT_DEADLINE_WARNING_HOURS,
   DEFAULT_DROP_ALERT_PCT,
   JOB_RUN_REPOSITORY,
@@ -93,15 +96,17 @@ export class RunBriefConsumer extends RecordedJob<RunBriefPayload> {
       this.logger.warn('no enabled topics; skipping brief');
       return null;
     }
-    const [items, open, defaultPct, warningHours] = await Promise.all([
+    const [items, open, all, defaultPct, warningHours, scanDays] = await Promise.all([
       this.watchlist.list(),
       this.deadlines.listOpen(),
+      this.deadlines.listAll(),
       numberSetting(this.settings, SETTING_KEYS.alertDropPctDefault, DEFAULT_DROP_ALERT_PCT),
       numberSetting(
         this.settings,
         SETTING_KEYS.deadlineWarningHours,
         DEFAULT_DEADLINE_WARNING_HOURS,
       ),
+      numberSetting(this.settings, SETTING_KEYS.deadlineScanDays, DEFAULT_DEADLINE_SCAN_DAYS),
     ]);
     const market = await prefetchMarket(this.market, items, defaultPct, opts.prefetch);
 
@@ -122,6 +127,8 @@ export class RunBriefConsumer extends RecordedJob<RunBriefPayload> {
       market: renderMarket(market),
       deadlines: renderDeadlines(open),
       warningHours: String(warningHours),
+      deadlineQuery: deadlineScanQuery(scanDays),
+      recordedSources: renderRecordedSources(all),
     });
 
     for await (const message of query({ prompt, options })) {

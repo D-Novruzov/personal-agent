@@ -51,6 +51,9 @@ const SDK_ENV = {
   CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS: '3',
 };
 const prompts = new PromptLoader();
+const CHAT_PROMPT = prompts.render('chat.system.md', {
+  deadlineQuery: 'in:inbox -from:me newer_than:15d',
+});
 
 function agentOptions(config: Partial<AgentOptionsConfig> = {}) {
   return new AgentOptions(
@@ -151,7 +154,7 @@ describe('AgentOptions.build — exact options per run profile', () => {
 
   it('chat', async () => {
     const o = await r.build('chat', { resume: 's1' });
-    expect(o.systemPrompt).toBe(prompts.system('chat'));
+    expect(o.systemPrompt).toBe(CHAT_PROMPT);
     expect(snapshot(o)).toEqual({
       cwd: '/app/agent-home',
       settingSources: ['project'],
@@ -267,10 +270,23 @@ describe('AgentOptions.build — exact options per run profile', () => {
     });
     const chat = await withFacts.build('chat');
     expect(chat.systemPrompt).toBe(
-      `${prompts.system('chat')}\n\n<facts>\n- brief.length: short\n</facts>`,
+      `${CHAT_PROMPT}\n\n<facts>\n- brief.length: short\n</facts>`,
     );
     const exec = await withFacts.build('execute-action', { actionId: 'a1' });
     expect(exec.systemPrompt).toBe(prompts.system('execute-action'));
+  });
+});
+
+describe('chat deadline-search window', () => {
+  it('defaults to 15 days of inbox mail, read or unread', async () => {
+    const o = await agentOptions().build('chat');
+    expect(o.systemPrompt).toContain('`in:inbox -from:me newer_than:15d`');
+    expect(o.systemPrompt).not.toContain('{{deadlineQuery}}');
+  });
+
+  it('uses Settings.deadlineScanDays', async () => {
+    const o = await agentOptions({ deadlineScanDays: async () => 21 }).build('chat');
+    expect(o.systemPrompt).toContain('`in:inbox -from:me newer_than:21d`');
   });
 });
 

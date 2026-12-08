@@ -150,6 +150,17 @@ export function SettingsScreen() {
             className="ml-2 w-24 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
           />
         </label>
+        <label className="block text-sm">
+          Scan university mail for deadlines (days, read or unread)
+          <input
+            type="number"
+            min="1"
+            max="60"
+            value={form.deadlineScanDays}
+            onChange={(event) => set('deadlineScanDays', Number(event.target.value))}
+            className="ml-2 w-20 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
+          />
+        </label>
       </section>
 
       <div className="flex items-center gap-3">

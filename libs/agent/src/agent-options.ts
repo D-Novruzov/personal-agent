@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import type { ActionRepository } from '@agent/core';
+import { DEFAULT_DEADLINE_SCAN_DAYS, type ActionRepository } from '@agent/core';
 import { researcherAgent } from './agents/researcher';
 import {
   actionStatusHook,
@@ -29,6 +29,7 @@ import {
   type SdkMessage,
   type SdkOptions,
 } from './sdk';
+import { deadlineScanQuery } from './deadline-scan';
 import { buildSdkEnv } from './sdk-env';
 import { BUILTIN, MCP_SERVER_NAME, mcpName } from './tool-names';
 import type { ToolRegistry } from './tool-registry';
@@ -68,6 +69,8 @@ export interface AgentOptionsConfig {
   models?: Partial<Record<RunMode | 'researcher', string>>;
   /** Remembered facts for the <facts> block. */
   facts?: () => Promise<Fact[]>;
+  /** Settings.deadlineScanDays: the chat prompt's default deadline-search window. */
+  deadlineScanDays?: () => Promise<number>;
 }
 
 const FACTS_MAX_CHARS = 1_500;
@@ -124,7 +127,7 @@ export class AgentOptions {
     const delegates = builtins.includes(BUILTIN.AGENT);
 
     const facts = mode === 'execute-action' ? '' : factsBlock((await this.config.facts?.()) ?? []);
-    const systemPrompt = [req.systemPrompt ?? this.prompts.system(mode), facts]
+    const systemPrompt = [req.systemPrompt ?? (await this.systemPrompt(mode)), facts]
       .filter(Boolean)
       .join('\n\n');
 
@@ -185,6 +188,13 @@ export class AgentOptions {
       resume: req.resume,
       includePartialMessages: mode === 'chat',
     };
+  }
+
+  /** prompts/<mode>.system.md; chat also gets its default deadline-search query. */
+  private async systemPrompt(mode: RunMode): Promise<string> {
+    if (mode !== 'chat') return this.prompts.system(mode);
+    const days = (await this.config.deadlineScanDays?.()) ?? DEFAULT_DEADLINE_SCAN_DAYS;
+    return this.prompts.render('chat.system.md', { deadlineQuery: deadlineScanQuery(days) });
   }
 }
 
