@@ -17,6 +17,7 @@ export const qk = {
   watchlist: ['watchlist'] as const,
   deadlines: ['deadlines'] as const,
   health: ['health'] as const,
+  jobs: ['jobs', 'recent'] as const,
 };
 
 export function useLatestBrief() {
@@ -30,6 +31,25 @@ export function useRunBrief() {
   return useMutation({
     mutationFn: () => api.runBrief(),
     onSuccess: () => void qc.invalidateQueries({ queryKey: qk.brief }),
+  });
+}
+
+export function useRunAlerts() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.runAlerts(),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: qk.jobs }),
+  });
+}
+
+/** Recent job runs; refreshed every 15 s while the screen is open. */
+export function useRecentJobs() {
+  const api = useApiClient();
+  return useQuery({
+    queryKey: qk.jobs,
+    queryFn: () => api.getRecentJobs(),
+    refetchInterval: 15_000,
   });
 }
 

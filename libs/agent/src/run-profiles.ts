@@ -28,10 +28,14 @@ export const BUILTIN_TOOLS: Readonly<Record<RunMode, readonly string[]>> = {
   'execute-action': [],
 };
 
-/** Deny rules. A forked subagent would copy the whole conversation; never allowed. */
+/**
+ * Deny rules. A forked subagent would copy the whole conversation; never allowed.
+ * scheduled: notifications are sent by the job consumers in code (the agent
+ * only writes wording), so notify_user is denied there — no duplicate pushes.
+ */
 export const DISALLOWED_TOOLS: Readonly<Record<RunMode, readonly string[]>> = {
   chat: ['Agent(fork)'],
-  scheduled: ['Agent(fork)', MCP.SEND_EMAIL],
+  scheduled: ['Agent(fork)', MCP.SEND_EMAIL, MCP.NOTIFY_USER],
   'execute-action': ['Agent(fork)'],
 };
 

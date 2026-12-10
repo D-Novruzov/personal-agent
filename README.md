@@ -110,6 +110,8 @@ The agent applies migrations on start and serves the PWA at `/`. Its port is bou
 | `POST` | `/api/chat`                   | SSE stream (`token`, `tool`, `done {sessionId}`, `error`). Send `sessionId` back to continue.      |
 | `GET`  | `/api/brief/latest`           | The single kept brief                                                                              |
 | `POST` | `/api/brief/run`              | Enqueue a brief now                                                                                |
+| `POST` | `/api/alerts/run`             | "Run alerts now": today's alert check (items already notified today are skipped)                   |
+| `GET`  | `/api/jobs/recent`            | Last 20 job runs: status, duration, error, outcome (what was queued / notified)                    |
 | `GET`  | `/api/actions?status=PENDING` | Drafts awaiting approval                                                                           |
 | `POST` | `/api/actions/:id/approve`    | Explicit approval -> enqueues `execute-approved-action`                                            |
 | `POST` | `/api/actions/:id/reject`     |                                                                                                    |

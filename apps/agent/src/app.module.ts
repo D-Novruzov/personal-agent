@@ -8,6 +8,7 @@ import { SCHEDULER_DEFAULTS } from '@agent/contracts';
 import { appTimeZone } from '@agent/agent';
 import { QueueModule, TicksModule } from '@agent/queue';
 import { AdminModule } from './admin/admin.module';
+import { AlertsModule } from './alerts/alerts.module';
 import { ActionsModule } from './actions/actions.module';
 import { AdaptersModule } from './adapters/adapters.module';
 import { BriefModule } from './brief/brief.module';
@@ -53,6 +54,7 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
     AdaptersModule,
     ChatModule,
     BriefModule,
+    AlertsModule,
     ActionsModule,
     DeadlinesModule,
     SettingsModule,

@@ -196,7 +196,7 @@ describe('AgentOptions.build — exact options per run profile', () => {
       permissionMode: 'dontAsk',
       tools: ['Skill', 'Agent', 'WebSearch', 'WebFetch'],
       allowedTools: [...full([...READ, ...WRITE]), 'Skill', 'Agent', 'WebSearch', 'WebFetch'],
-      disallowedTools: ['Agent(fork)', 'mcp__agent__send_email'],
+      disallowedTools: ['Agent(fork)', 'mcp__agent__send_email', 'mcp__agent__notify_user'],
       skills: ['morning-brief', 'stock-research'],
       maxTurns: 40,
       maxBudgetUsd: 2,

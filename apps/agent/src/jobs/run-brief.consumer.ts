@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AgentOptions,
+  appTimeZone,
   briefOutputJsonSchema,
   briefOutputSchema,
   checkInit,
@@ -12,14 +13,18 @@ import {
   prefetchMarket,
   renderMarket,
   renderRecordedSources,
+  replyLanguageSetting,
+  scheduledLanguage,
   SETTING_KEYS,
   type BriefOutput,
   type PrefetchOptions,
   type RunObserver,
 } from '@agent/agent';
 import {
+  alertKey,
   BRIEF_REPOSITORY,
   DEADLINE_REPOSITORY,
+  DeadlineWindowRule,
   DEFAULT_DEADLINE_SCAN_DAYS,
   DEFAULT_DEADLINE_WARNING_HOURS,
   DEFAULT_DROP_ALERT_PCT,
@@ -32,6 +37,7 @@ import {
 import type {
   BriefRepository,
   DeadlineRepository,
+  JobMeta,
   JobRunRepository,
   MarketData,
   SettingsRepository,
@@ -41,7 +47,9 @@ import type {
 import { runBriefPayloadSchema, type RunBriefPayload } from '@agent/contracts';
 import { JOB_NAMES } from '@agent/queue';
 import { renderDeadlines, renderTopics, renderWatchlist, skillsOf } from './context-blocks';
-import { RecordedJob } from './recorded-job';
+import { JobNotifier } from './job-notifier';
+import { briefNotification, failureNotification } from './notification-text';
+import { RecordedJob, type RunRecord } from './recorded-job';
 
 /** Options for produce(); diagnostics and dry runs (pnpm smoke, evals). */
 export interface ProduceOptions {
@@ -58,12 +66,20 @@ export interface ProduceOptions {
  * no code change. Quotes for the whole watchlist are pre-fetched in code and
  * given to the agent in <market>, so it does not spend turns on them; the
  * agent decides everything else and the consumer stores the structured result.
+ *
+ * After saving, the consumer itself pushes "Morning brief" (code, not the
+ * agent): deadlines due within the warning window, then the top flagged
+ * items, or "Nothing urgent today". Once per local day for the scheduled run
+ * (AlertSent brief:scheduled); every manual run notifies. A run that fails on
+ * its last attempt pushes "Morning brief failed: <reason>" (job-failed:run-brief,
+ * shared with the dead letter, so once a day).
  */
 @Injectable()
 export class RunBriefConsumer extends RecordedJob<RunBriefPayload> {
   readonly name = JOB_NAMES.RUN_BRIEF;
   protected readonly schema = runBriefPayloadSchema;
   private readonly prompts = new PromptLoader();
+  private readonly timeZone = appTimeZone(process.env);
 
   constructor(
     private readonly agentOptions: AgentOptions,
@@ -74,15 +90,70 @@ export class RunBriefConsumer extends RecordedJob<RunBriefPayload> {
     @Inject(BRIEF_REPOSITORY) private readonly briefs: BriefRepository,
     @Inject(MARKET_DATA) private readonly market: MarketData,
     @Inject(JOB_RUN_REPOSITORY) jobRuns: JobRunRepository,
+    private readonly notifier: JobNotifier,
   ) {
     super(jobRuns);
   }
 
-  protected async process(payload: RunBriefPayload): Promise<void> {
+  protected async process(
+    payload: RunBriefPayload,
+    meta: JobMeta | undefined,
+    run: RunRecord,
+  ): Promise<void> {
     const brief = await this.produce(payload);
-    if (!brief) return;
+    if (!brief) {
+      run.outcome = 'no enabled topics; nothing to brief';
+      return;
+    }
     await this.briefs.save(brief.markdown);
     this.logger.log(`brief saved: ${brief.flagged.length} flagged item(s)`);
+    run.outcome = await this.notify(payload, brief, meta);
+  }
+
+  /** The "Morning brief" push, built in code from the saved result. */
+  private async notify(
+    payload: RunBriefPayload,
+    brief: BriefOutput,
+    meta: JobMeta | undefined,
+  ): Promise<string> {
+    const now = new Date();
+    // Re-read: the run may have recorded new deadlines.
+    const [open, warningHours, reply] = await Promise.all([
+      this.deadlines.listOpen(),
+      numberSetting(
+        this.settings,
+        SETTING_KEYS.deadlineWarningHours,
+        DEFAULT_DEADLINE_WARNING_HOURS,
+      ),
+      replyLanguageSetting(this.settings),
+    ]);
+    const window = new DeadlineWindowRule(warningHours, () => now);
+    const due = open
+      .filter((d) => window.isSatisfiedBy(d))
+      .map((d) => ({ id: d.id, title: d.title, dueAt: d.dueAt.toISOString() }));
+    const key = alertKey(
+      'brief',
+      payload.trigger === 'manual' ? `manual:${meta?.id ?? payload.requestedAt}` : 'scheduled',
+    );
+    const notification = briefNotification(brief, due, {
+      lang: scheduledLanguage(reply),
+      timeZone: this.timeZone,
+      now,
+    });
+    return this.notifier.once(key, notification, now);
+  }
+
+  protected override async onFinalFailure(
+    payload: RunBriefPayload,
+    reason: string,
+    run: RunRecord,
+  ): Promise<void> {
+    const lang = scheduledLanguage(await replyLanguageSetting(this.settings));
+    const label = payload.trigger === 'manual' ? 'manualBrief' : 'brief';
+    run.outcome = await this.notifier.once(
+      alertKey('job-failed', JOB_NAMES.RUN_BRIEF),
+      failureNotification(label, reason, lang),
+    );
   }
 
   /**

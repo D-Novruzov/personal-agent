@@ -34,6 +34,7 @@ import {
   type ToolDeps,
 } from '@agent/agent';
 import type { Topic } from '@agent/core';
+import { JobNotifier } from '../apps/agent/src/jobs/job-notifier';
 import { RunBriefConsumer } from '../apps/agent/src/jobs/run-brief.consumer';
 import {
   FixtureMailReader,
@@ -179,6 +180,8 @@ async function runCase(c: RunSpec, f: Fixtures): Promise<Outcome> {
         new MemoryBriefs(),
         deps.market,
         new NoJobRuns(),
+        // produce() only: nothing is saved or pushed.
+        new JobNotifier(new RecordingNotifier(), new MemoryAlertsSent()),
       );
       const brief = await consumer.produce(
         { trigger: 'manual', requestedAt: now.toISOString() },

@@ -11,6 +11,8 @@ import type {
   HealthResponse,
   PushSubscriptionDto,
   PushTestResponse,
+  JobRunDto,
+  RunAlertsResponse,
   RunBriefResponse,
   Settings,
   SettingsUpdate,
@@ -127,6 +129,28 @@ export class MockApiClient implements ApiClient {
     await sleep(400);
     this.brief = { content: SAMPLE_BRIEF, createdAt: nowIso() };
     return { status: 'queued', jobId: `job_${Math.random().toString(36).slice(2, 10)}` };
+  }
+
+  private jobs: JobRunDto[] = [];
+
+  async runAlerts(): Promise<RunAlertsResponse> {
+    await sleep(200);
+    const startedAt = nowIso();
+    this.jobs.unshift({
+      name: 'run-alerts',
+      status: 'SUCCEEDED',
+      startedAt,
+      finishedAt: startedAt,
+      durationMs: 0,
+      error: null,
+      outcome: 'nothing to notify (markets open, 0 already notified today)',
+    });
+    return { status: 'queued', jobId: `job_${Math.random().toString(36).slice(2, 10)}` };
+  }
+
+  async getRecentJobs(): Promise<JobRunDto[]> {
+    await sleep(80);
+    return this.jobs.slice(0, 20);
   }
 
   async chat(req: ChatRequest, handlers: ChatHandlers, signal?: AbortSignal): Promise<void> {

@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common';
+import { isFinalAttempt } from '@agent/core';
 import type { JobHandler, JobMeta, JobRunRepository } from '@agent/core';
 import type { ZodType, ZodTypeDef } from 'zod';
 
@@ -19,6 +20,10 @@ import type { ZodType, ZodTypeDef } from 'zod';
  *
  * process() can set `run.outcome` (e.g. the notification outcome, "sent to 1
  * device(s)"); it is stored on the JobRun row whatever the status.
+ *
+ * A thrown error is recorded in words (describeRunError: a killed SDK process
+ * says so). On the last attempt onFinalFailure() runs first, e.g. to push
+ * "<job> failed: <reason>"; earlier attempts record "failed; will retry".
  */
 export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
   abstract readonly name: string;
@@ -48,11 +53,34 @@ export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
         await this.jobRuns.finish(run.id, 'SUCCEEDED', null, record.outcome);
       }
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
+      const error = describeRunError(err);
+      if (isFinalAttempt(meta)) {
+        await this.onFinalFailure(parsed.data, error, record).catch((e: unknown) => {
+          this.logger.error(`${this.name}: failure handling failed: ${describeRunError(e)}`);
+        });
+      } else {
+        const attempt = (meta?.retryCount ?? 0) + 1;
+        const of = (meta?.retryLimit ?? 0) + 1;
+        record.outcome = [record.outcome, `failed; will retry (attempt ${attempt} of ${of})`]
+          .filter(Boolean)
+          .join('; ');
+      }
       await this.jobRuns.finish(run.id, 'FAILED', error.slice(0, 500), record.outcome);
-      throw err;
+      throw error === (err instanceof Error ? err.message : String(err))
+        ? err
+        : new Error(error, { cause: err });
     }
   }
+
+  /**
+   * Called once when process() threw on the job's last attempt (no retry
+   * follows), before the run is recorded as FAILED. May set `run.outcome`.
+   */
+  protected async onFinalFailure(
+    _payload: TPayload,
+    _reason: string,
+    _run: RunRecord,
+  ): Promise<void> {}
 
   protected abstract process(
     payload: TPayload,
@@ -69,4 +97,24 @@ export interface RunRecord {
 /** A final failure the job already dealt with: recorded, not retried. */
 export interface HandledFailure {
   failed: string;
+}
+
+const KILLED = /terminated by signal (SIG[A-Z]+)|exited with code (137|143)\b/;
+
+/**
+ * A run's error as one line for JobRun.error and the failure push. A killed
+ * SDK subprocess ("Claude Code process terminated by signal SIGKILL", or exit
+ * code 137 from the container's OOM killer) is named as such.
+ */
+export function describeRunError(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  const killed = KILLED.exec(text);
+  if (killed) {
+    const signal = killed[1] ?? (killed[2] === '143' ? 'SIGTERM' : 'SIGKILL');
+    return signal === 'SIGKILL'
+      ? 'agent process was killed (SIGKILL; likely out of memory)'
+      : `agent process was stopped (${signal})`;
+  }
+  const line = (text.split('\n')[0] ?? text).trim() || 'unknown error';
+  return line.length > 300 ? `${line.slice(0, 299)}…` : line;
 }

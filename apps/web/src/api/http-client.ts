@@ -7,9 +7,11 @@ import {
   deadlineListSchema,
   deadlineSchema,
   healthResponseSchema,
+  jobRunListSchema,
   okResponseSchema,
   pushPublicKeySchema,
   pushTestResponseSchema,
+  runAlertsResponseSchema,
   runBriefResponseSchema,
   settingsSchema,
   settingsUpdateSchema,
@@ -31,6 +33,8 @@ import type {
   HealthResponse,
   PushSubscriptionDto,
   PushTestResponse,
+  JobRunDto,
+  RunAlertsResponse,
   RunBriefResponse,
   Settings,
   SettingsUpdate,
@@ -77,6 +81,14 @@ export class HttpApiClient implements ApiClient {
 
   runBrief(): Promise<RunBriefResponse> {
     return this.send('POST', '/brief/run', runBriefResponseSchema);
+  }
+
+  runAlerts(): Promise<RunAlertsResponse> {
+    return this.send('POST', '/alerts/run', runAlertsResponseSchema);
+  }
+
+  getRecentJobs(): Promise<JobRunDto[]> {
+    return this.getJson('/jobs/recent', jobRunListSchema);
   }
 
   async chat(req: ChatRequest, handlers: ChatHandlers, signal?: AbortSignal): Promise<void> {

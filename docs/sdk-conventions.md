@@ -57,7 +57,7 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 | `permissionMode: 'dontAsk'` on every run (headless: anything not pre-approved is denied, never prompted). Never `bypassPermissions`                           | `agent-options.ts`                     |
 | `tools: []` removes every built-in; modes add back only `Skill`, `Agent`, `WebSearch`, `WebFetch`                                                             | `run-profiles.ts` (`BUILTIN_TOOLS`)    |
 | `allowedTools` per profile with full names: chat = read + write-reversible + `send_email`; scheduled = read + write-reversible; execute-action = `send_email` | `run-profiles.ts`, `tool-registry.ts`  |
-| Scheduled: `send_email` also in `disallowedTools`                                                                                                             | `run-profiles.ts` (`DISALLOWED_TOOLS`) |
+| Scheduled: `send_email` and `notify_user` also in `disallowedTools` (scheduled pushes are sent in code by the job consumers; the agent only words them)      | `run-profiles.ts` (`DISALLOWED_TOOLS`) |
 | `Agent(fork)` disallowed everywhere                                                                                                                           | `run-profiles.ts`                      |
 
 ## Hooks — [hooks]

@@ -19,7 +19,7 @@ down?") to the `researcher` subagent with the full question and the numbers you 
 ## Steps
 
 1. Take the quotes from `<market>`. Without `<market>` (chat), call `get_quotes` once for the tickers asked about (or `get_quote` for one). Unavailable tickers are listed once as unavailable.
-2. A move is **critical** when it crosses its threshold (`crossesThreshold yes` / `crossesDropThreshold: true`), or the absolute change is ≥ 2× the ticker's threshold in either direction. Describe it as crossing the threshold — never as an alert that fired unless `notify_user` was called.
+2. A move is **critical** when it crosses its threshold (`crossesThreshold yes` / `crossesDropThreshold: true`), or the absolute change is ≥ 2× the ticker's threshold in either direction. Describe it as crossing the threshold — never as an alert that fired (the app decides and sends alerts, not you).
    If the markets are closed (`<market>` says so, or `stale: true`), nothing is critical: say "markets closed" and give the last session's moves only if asked.
 3. For each critical move, call `get_company_news` (2 days) and give the most likely cause in one line. If no news explains it, say "no clear cause".
 4. `get_earnings` for the next 7 days; mention watchlist names reporting soon.

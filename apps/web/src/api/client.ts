@@ -10,6 +10,8 @@ import type {
   HealthResponse,
   PushSubscriptionDto,
   PushTestResponse,
+  JobRunDto,
+  RunAlertsResponse,
   RunBriefResponse,
   Settings,
   SettingsUpdate,
@@ -37,6 +39,12 @@ export interface ApiClient {
   updateAction(id: string, payload: EmailActionPayload): Promise<Action>;
   approveAction(id: string): Promise<void>;
   rejectAction(id: string): Promise<void>;
+
+  // Alerts and job runs
+  /** "Run alerts now": queues today's alert check (already-notified items are skipped). */
+  runAlerts(): Promise<RunAlertsResponse>;
+  /** The last 20 scheduled/background runs, newest first. */
+  getRecentJobs(): Promise<JobRunDto[]>;
 
   // Settings
   getSettings(): Promise<Settings>;

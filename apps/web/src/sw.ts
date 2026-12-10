@@ -3,6 +3,7 @@ import { precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 // The SW build has no path aliases; import the dependency-free identity file directly.
 import { AGENT_NAME } from '../../../libs/contracts/src/identity';
+import { urlBase64ToUint8Array } from './lib/vapid';
 
 // Hand-written service worker (vite-plugin-pwa injectManifest strategy).
 //
@@ -80,6 +81,38 @@ self.addEventListener('notificationclick', (event) => {
         }
       }
       await self.clients.openWindow(targetPath);
+    })(),
+  );
+});
+
+// The browser replaced or dropped the subscription (key rotation, expiry,
+// cleared data): subscribe again with the server's key and register it, so
+// scheduled pushes keep arriving without opening Settings.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  const change = event as Event & {
+    waitUntil(p: Promise<unknown>): void;
+    oldSubscription?: PushSubscription | null;
+    newSubscription?: PushSubscription | null;
+  };
+  change.waitUntil(
+    (async () => {
+      let subscription = change.newSubscription ?? null;
+      if (!subscription) {
+        const res = await fetch('/api/push/public-key', { credentials: 'same-origin' });
+        if (!res.ok) throw new Error(`public key: HTTP ${res.status}`);
+        const { publicKey } = (await res.json()) as { publicKey: string };
+        subscription = await self.registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+      }
+      const saved = await fetch('/api/push/subscribe', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+      if (!saved.ok) throw new Error(`subscribe: HTTP ${saved.status}`);
     })(),
   );
 });

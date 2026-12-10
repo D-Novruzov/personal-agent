@@ -4,6 +4,8 @@ export type {
   Account,
   Brief,
   RunBriefResponse,
+  RunAlertsResponse,
+  JobRunDto,
   ChatRequest,
   ChatEvent,
   CreateActionRequest,

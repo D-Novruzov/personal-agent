@@ -14,6 +14,7 @@ export * from './prompts';
 export * from './sdk-env';
 export * from './text';
 export * from './brief-output';
+export * from './alert-enrichment';
 export * from './agents/researcher';
 export * from './agent.module';
 export * from './market-context';

@@ -28,7 +28,13 @@ Keep it updated when you change how `AgentOptions` configures the SDK.
 
 ## Architecture rules
 
-- Agent-first: never hard-code a business workflow in a controller or job consumer. Consumers only call `query()` with a mode/skill; behaviour lives in tools, skills and prompts.
+- **What must happen is done in code; the agent only writes the wording.** Anything that must
+  happen on a schedule (a push after the brief is saved, one push per alert candidate, a failure
+  push, dedupe) is decided and sent by the consumer (`JobNotifier`, `notification-text.ts`);
+  `notify_user` is denied in scheduled runs. The agent adds judgement and text (the brief, the cause
+  of a drop) and its failure or timeout must never stop a guaranteed notification.
+- Agent-first for judgement: don't hard-code what the agent should research or write in a controller
+  or consumer; that lives in tools, skills and prompts.
 - Callers use `query()` as in the SDK docs, but options come **only** from `AgentOptions.build(mode, …)`
   (`libs/agent/src/agent-options.ts`) — never hand-built: that is where permissions, the sendGuard hook
   and the SDK env live. Get `query` via `loadSdk()`; importing `@anthropic-ai/claude-agent-sdk` in apps is a lint error.

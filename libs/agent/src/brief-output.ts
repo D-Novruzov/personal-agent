@@ -22,11 +22,13 @@ export const briefOutputSchema = z.object({
           .describe(
             'What is flagged: a ticker, an email id, or a deadline/quiz/exam title with its date',
           ),
-        reason: z.string().describe('One line: why it needs attention'),
+        reason: z
+          .string()
+          .describe('One short line (it is shown in the notification): why it needs attention'),
       }),
     )
     .describe(
-      "Every item that needs the user's attention: emails needing a reply, deadlines inside the warning window (submissions, registrations, quizzes, exams, midterms, presentations), stocks past their drop threshold. Never the user's own sent mail. Empty on a quiet day",
+      "Every item that needs the user's attention, most urgent first (the top items are pushed to the phone): emails needing a reply, deadlines inside the warning window (submissions, registrations, quizzes, exams, midterms, presentations), stocks past their drop threshold. Never the user's own sent mail. Empty on a quiet day",
     ),
 });
 

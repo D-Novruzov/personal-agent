@@ -31,6 +31,10 @@ export const runBriefResponseSchema = z.object({
 });
 export type RunBriefResponse = z.infer<typeof runBriefResponseSchema>;
 
+/** POST /api/alerts/run ("Run alerts now"): same 2-minute singleton as the manual brief. */
+export const runAlertsResponseSchema = runBriefResponseSchema;
+export type RunAlertsResponse = RunBriefResponse;
+
 // ---- POST /api/chat (SSE stream) -------------------------------------------
 
 /** Speech recognition language (BCP 47) for dictation. */
@@ -241,7 +245,14 @@ export const jobRunSchema = z.object({
   status: z.enum(['RUNNING', 'SUCCEEDED', 'FAILED']),
   startedAt: z.string().datetime(),
   finishedAt: z.string().datetime().nullable(),
+  /** finishedAt − startedAt; null while running. */
+  durationMs: z.number().int().nullable(),
   error: z.string().nullable(),
+  /**
+   * What the run produced. Agent runs: the notification outcome ("sent to 1
+   * device(s)", "nothing to notify", "push failed: …"); ticks: what they enqueued.
+   */
+  outcome: z.string().nullable(),
 });
 export type JobRunDto = z.infer<typeof jobRunSchema>;
 export const jobRunListSchema = z.array(jobRunSchema);

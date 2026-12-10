@@ -48,8 +48,11 @@ export class OverdueDeadlineRule implements AlertRule<Deadline> {
   }
 }
 
-/** What a notification is about; one notification per (kind, subject, local date). */
-export type AlertKind = 'drop' | 'deadline' | 'overdue' | 'job-failed' | 'other';
+/**
+ * What a notification is about; one notification per (kind, subject, local date).
+ * `brief`: the morning-brief push (subject "scheduled", or "manual:<job id>").
+ */
+export type AlertKind = 'drop' | 'deadline' | 'overdue' | 'job-failed' | 'brief' | 'other';
 
 /** AlertSent key, e.g. "drop:NVDA", "deadline:<id>", "overdue:<id>". */
 export const alertKey = (kind: AlertKind, subject: string): string =>

@@ -47,6 +47,7 @@ import { agentEnvSchema, validateEnv } from '@agent/contracts';
 import { DbModule } from '@agent/db';
 import { WATCHLIST_REPOSITORY, type WatchlistRepository } from '@agent/core';
 import { AdaptersModule } from '../src/adapters/adapters.module';
+import { JobNotifier } from '../src/jobs/job-notifier';
 import { RunBriefConsumer } from '../src/jobs/run-brief.consumer';
 
 const CHAT_PROMPT =
@@ -208,7 +209,7 @@ function print(title: string, r: RunReport, extra?: string): void {
 
 @Module({
   imports: [DbModule, AdaptersModule, AgentModule],
-  providers: [RunBriefConsumer],
+  providers: [RunBriefConsumer, JobNotifier],
 })
 class SmokeModule {}
 

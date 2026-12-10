@@ -1,36 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { JobRun, JobRunRepository, JobRunStatus } from '@agent/core';
+import type { JobRunRepository } from '@agent/core';
 import type { MarketContext, QuoteFacts } from '@agent/agent';
 import { z } from 'zod';
 import { alertCandidates } from './alert-candidates';
 import { describeFailedJob, failureReason } from './job-failed.consumer';
 import { RecordedJob } from './recorded-job';
-
-class FakeRuns implements JobRunRepository {
-  finished: Array<{ status: JobRunStatus; error: string | null }> = [];
-  started: string[] = [];
-  async start(jobName: string): Promise<JobRun> {
-    this.started.push(jobName);
-    return {
-      id: 'r1',
-      jobName,
-      startedAt: new Date(),
-      finishedAt: null,
-      status: 'RUNNING',
-      error: null,
-    };
-  }
-  async finish(id: string, status: Exclude<JobRunStatus, 'RUNNING'>, error: string | null = null) {
-    this.finished.push({ status, error });
-    return { id, jobName: 'x', startedAt: new Date(), finishedAt: new Date(), status, error };
-  }
-  async recent() {
-    return [];
-  }
-  async succeededSince() {
-    return false;
-  }
-}
+import { FakeRuns } from './test-fakes';
 
 class Echo extends RecordedJob<{ n: number }> {
   readonly name = 'echo';
@@ -53,8 +28,7 @@ describe('RecordedJob: consumers record their own JobRun', () => {
     const runs = new FakeRuns();
     const job = new Echo(runs);
     await job.handle({ n: 1 });
-    expect(runs.started).toEqual(['echo']);
-    expect(runs.finished).toEqual([{ status: 'SUCCEEDED', error: null }]);
+    expect(runs.runs).toMatchObject([{ jobName: 'echo', status: 'SUCCEEDED', error: null }]);
     expect(job.processed).toEqual([1]);
   });
 
@@ -63,7 +37,7 @@ describe('RecordedJob: consumers record their own JobRun', () => {
     const job = new Echo(runs);
     await expect(job.handle({ n: 'one' })).resolves.toBeUndefined();
     expect(job.processed).toEqual([]);
-    expect(runs.finished).toEqual([
+    expect(runs.runs).toMatchObject([
       { status: 'FAILED', error: expect.stringMatching(/^invalid payload, not retried: n: /) },
     ]);
   });
@@ -71,7 +45,7 @@ describe('RecordedJob: consumers record their own JobRun', () => {
   it('a failure in the work is recorded and rethrown (retry policy, then the dead letter)', async () => {
     const runs = new FakeRuns();
     await expect(new Echo(runs, true).handle({ n: 1 })).rejects.toThrow('upstream down');
-    expect(runs.finished).toEqual([{ status: 'FAILED', error: 'upstream down' }]);
+    expect(runs.runs).toMatchObject([{ status: 'FAILED', error: 'upstream down' }]);
   });
 });
 
@@ -131,6 +105,7 @@ describe('job-failed (dead letter)', () => {
       describeFailedJob({ trigger: 'schedule', requestedAt: '2026-12-08T03:30:00.000Z' }),
     ).toEqual({
       queue: 'run-brief',
+      job: 'brief',
       label: 'Morning brief',
     });
     expect(
@@ -141,6 +116,16 @@ describe('job-failed (dead letter)', () => {
         dueDeadlines: [],
       }).label,
     ).toBe('Daily alerts');
+    // A run-alerts payload also satisfies the run-brief schema: alerts are checked first.
+    expect(
+      describeFailedJob({
+        trigger: 'manual',
+        requestedAt: '2026-12-08T17:00:00.000Z',
+        dropAlert: { defaultPct: 5, overrides: {} },
+        deadlineWarningHours: 48,
+        dueDeadlines: [],
+      }),
+    ).toMatchObject({ queue: 'run-alerts', label: 'Alerts (manual run)' });
     expect(describeFailedJob({ actionId: '7f1c2c1e-1d2b-4c4e-9a7e-0c7c2b9f0a11' }).queue).toBe(
       'execute-approved-action',
     );

@@ -1,12 +1,22 @@
 // Hand-written fakes for the job consumer tests (no mocking library).
 import type {
   AlertSentRepository,
+  Brief,
+  BriefRepository,
+  Deadline,
+  DeadlineRepository,
   JobRun,
   JobRunRepository,
   JobRunStatus,
   Notification,
+  MarketData,
   Notifier,
   NotifyResult,
+  Quote,
+  Setting,
+  SettingsRepository,
+  WatchlistItem,
+  WatchlistRepository,
 } from '@agent/core';
 
 /** Records every push; `devices` decides how many accept it (0 = none subscribed). */
@@ -71,5 +81,104 @@ export class FakeRuns implements JobRunRepository {
   /** The single finished run (most tests run one job once). */
   get last(): JobRun {
     return this.runs.at(-1)!;
+  }
+}
+
+export class MemorySettings implements SettingsRepository {
+  constructor(private readonly values: Record<string, unknown> = {}) {}
+  async get(key: string): Promise<Setting | null> {
+    return key in this.values ? { key, value: this.values[key], updatedAt: new Date() } : null;
+  }
+  async set(key: string, value: unknown): Promise<Setting> {
+    this.values[key] = value;
+    return { key, value, updatedAt: new Date() };
+  }
+  async all(): Promise<Setting[]> {
+    return Object.entries(this.values).map(([key, value]) => ({
+      key,
+      value,
+      updatedAt: new Date(),
+    }));
+  }
+}
+
+export class MemoryWatchlist implements WatchlistRepository {
+  constructor(private readonly tickers: string[] = []) {}
+  async list(): Promise<WatchlistItem[]> {
+    return this.tickers.map((ticker) => ({ ticker, dropAlertPct: null, addedAt: new Date(0) }));
+  }
+  async add(): Promise<WatchlistItem> {
+    throw new Error('not used');
+  }
+  async remove(): Promise<void> {}
+}
+
+/** Open deadlines; only the reads the consumers use. */
+export class MemoryDeadlines implements DeadlineRepository {
+  constructor(public open: Deadline[] = []) {}
+  async listOpen() {
+    return this.open;
+  }
+  async listAll() {
+    return this.open;
+  }
+  async create(): Promise<Deadline> {
+    throw new Error('not used');
+  }
+  async findById() {
+    return null;
+  }
+  async findBySourceMsgId() {
+    return null;
+  }
+  async updateStatus(): Promise<Deadline> {
+    throw new Error('not used');
+  }
+}
+
+export const deadline = (id: string, title: string, dueAt: Date): Deadline => ({
+  id,
+  title,
+  dueAt,
+  source: 'MANUAL',
+  account: null,
+  sourceMsgId: null,
+  status: 'OPEN',
+  note: null,
+});
+
+export class MemoryBriefs implements BriefRepository {
+  saved: string[] = [];
+  async latest(): Promise<Brief | null> {
+    return null;
+  }
+  async save(content: string): Promise<Brief> {
+    this.saved.push(content);
+    return { content, createdAt: new Date() };
+  }
+}
+
+/** Quotes by ticker: change % against a previous close of 100, quoted at `at`. */
+export class FixedMarket implements MarketData {
+  constructor(
+    private readonly changes: Record<string, number>,
+    private readonly at: Date,
+  ) {}
+  async getQuote(symbol: string): Promise<Quote> {
+    const changePct = this.changes[symbol] ?? 0;
+    return {
+      symbol,
+      current: 100 + changePct,
+      previousClose: 100,
+      change: changePct,
+      changePct,
+      at: this.at,
+    };
+  }
+  async getCompanyNews() {
+    return [];
+  }
+  async getEarningsCalendar() {
+    return [];
   }
 }

@@ -44,5 +44,5 @@ Does not need attention: newsletters, automated notifications, the user's own se
 </criteria>
 
 <notifications>
-Use `notify_user` only for genuinely urgent items (a fall past the drop threshold, a deadline due within 24 hours, an overdue deadline). One notification per run at most, with `about` listing every item it covers; an item already notified today is not sent again.
+You do not send notifications in this mode. The app sends them itself after the run, from what you return (the brief's `flagged` items, the alert bodies). Write that text for a phone notification: short, concrete, most urgent first.
 </notifications>

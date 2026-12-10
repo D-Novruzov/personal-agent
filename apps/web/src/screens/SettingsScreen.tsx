@@ -7,6 +7,7 @@ import {
   useWatchlist,
 } from '../hooks/queries';
 import { useApiClient } from '../api';
+import { ScheduledRuns } from '../components/ScheduledRuns';
 import { enablePush, pushFailureText, type PushEnableResult } from '../lib/push';
 import type { ReplyLanguage, Settings, VoiceLanguage } from '../api/types';
 
@@ -241,6 +242,8 @@ export function SettingsScreen() {
         )}
         {testResult && <p className="mt-2 text-sm text-slate-500">{testResult}</p>}
       </section>
+
+      <ScheduledRuns />
     </div>
   );
 }

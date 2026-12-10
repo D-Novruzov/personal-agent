@@ -166,18 +166,43 @@ sequenceDiagram
   J->>R: query(prompt with <market>, build('scheduled', {skills, allowedTools, outputSchema}))
   R->>R: agent: mail, news, deadlines (no quote calls)
   R-->>J: result: structured_output {markdown, flagged}
-  J->>DB: upsert Brief; JobRun SUCCEEDED (or FAILED + rethrow -> retry -> job-failed)
+  J->>DB: upsert Brief
+  J->>J: push "Morning brief" (code): due deadlines, top flagged items / "Nothing urgent today"
+  J->>DB: AlertSent brief:scheduled (once per local day); JobRun SUCCEEDED + outcome
+  Note over J: on the last attempt a failure pushes "Morning brief failed: <reason>" (job-failed:run-brief)
   Note over J: Adding a Topic row adds a section — no code change.
 ```
 
+The push is built in code (`apps/agent/src/jobs/notification-text.ts`), in the scheduled language
+(Settings `replyLanguage`: `ka` → Georgian, else English), after the brief is saved: deadlines due
+inside the warning window first (re-read after the run), then the agent's `flagged` items (most
+urgent first), at most three lines, else "Nothing urgent today"; it opens the Brief screen. A
+scheduled brief notifies once per local day (`AlertSent` `brief:scheduled`); every "Brief me now"
+run notifies. The outcome ("sent to 1 device(s)", "push failed: no devices subscribed", "already
+notified today") is stored on the run's `JobRun`.
+
 ### Daily alerts
+
+What must happen is done in code; the agent only writes the wording.
 
 The scheduler's tick computes due (DeadlineWindowRule) and overdue (OverdueDeadlineRule, ≤ 7 days)
 deadlines. The agent's `RunAlertsConsumer` pre-fetches quotes, applies `DropAlertRule` (no drop
-alerts while US markets are closed: weekends, NYSE holidays, quotes older than the last session),
-removes items already notified today (`AlertSent`), and only if something is left runs the agent,
-which looks up the cause of each drop (`get_company_news`) and calls `notify_user` **once**. The
-tool records every covered item in `AlertSent`: one notification per (kind, subject, local date).
+alerts while US markets are closed: weekends, NYSE holidays, quotes older than the last session)
+and removes items already notified today (`AlertSent`). **Every remaining candidate gets its own
+push, sent by the consumer** with a deterministic title and body: `NVDA -7.10%` / "-7.10% today,
+past your -5% alert. Price 92.90."; a deadline's title / "due Wed 20:00 — due in 6 h"; an overdue
+one / "was due … — overdue". Each push records its key in `AlertSent` (one per kind, subject and
+local date) only when a device accepted it.
+
+For drops the agent may first add the cause (`AlertEnricher`: scheduled mode, `stock-research`
+skill, `get_company_news` + `recall`, structured output `{items: [{key, body}]}`, 4-minute
+timeout). Its body replaces the deterministic one when it arrives in time; a failure or timeout
+only adds "agent wording failed (…); plain text sent" to the run's outcome. `notify_user` is
+denied in scheduled runs (it stays in chat), so the agent can never send a duplicate.
+
+"Run alerts now" (Settings, `POST /api/alerts/run`) queues the same payload the scheduler builds
+(`DailyAlertsJob.alertsPayload`), with `trigger: "manual"` and the 120-second `alerts:manual` slot;
+items already notified today are not sent again.
 
 ### Job flow and policies
 
@@ -225,8 +250,15 @@ POST /api/admin/run-tick/:job (agent, localhost) ─ same TickRunner as the cron
   "Scheduled <job> failed" with the reason (once per tick per day).
 - Permanent errors: a consumer whose payload fails zod validation records `FAILED` and returns
   without throwing — no retry, no dead letter. Every other failure is recorded and rethrown.
+- Failed agent runs: the error is stored in words (`describeRunError`: a killed SDK subprocess,
+  "terminated by signal SIGKILL" or exit 137, becomes "agent process was killed (SIGKILL; likely
+  out of memory)"). On the last attempt `run-brief` and `run-alerts` push "<job> failed: <reason>"
+  themselves (`job-failed:<queue>`, once per local day); earlier attempts record "failed; will
+  retry". The dead letter (`job-failed`) uses the same key, so it only reaches the user when the
+  consumer could not (e.g. the whole agent process died and pg-boss expired the job).
 - Visibility: ticks and consumers each record a `JobRun` (consumers under their queue name) with
-  an `outcome` line; `GET /api/jobs/recent` returns the last 20. Runs left `RUNNING` by a process
+  an `outcome` line (what was enqueued or notified); `GET /api/jobs/recent` returns the last 20
+  with status, duration, error and outcome, shown in Settings → Scheduled runs. Runs left `RUNNING` by a process
   that died (restart, out of memory) are marked FAILED when that container starts again.
 - On scheduler start: schedules with no registered `ScheduledJob` are unscheduled; a job whose time
   today (APP_TZ) has passed without a successful run today runs once now (catch-up). Jobs are a
@@ -280,7 +312,7 @@ the single place they are bound.
 | `*_REPOSITORY`  | repositories (incl. `AlertSentRepository`) | Prisma repositories (`libs/db`)      |
 
 `GoogleTokenService`: single-flight refresh, access tokens in memory only; `invalid_grant` ->
-`ReauthRequiredError` -> the tool layer calls `notify_user` asking to re-authorise. Read and send
+`ReauthRequiredError` -> the tool layer pushes a "re-authorise" notification (`withReauth`). Read and send
 use separate refresh tokens per account (PERSONAL, UNIVERSITY).
 
 ## 6. Data

@@ -17,6 +17,8 @@ const deadlineRef = z.object({ id: z.string(), title: z.string(), dueAt: z.strin
  * overdue). Drop crossings are computed by the agent's consumer from quotes.
  */
 export const runAlertsPayloadSchema = z.object({
+  /** "manual": POST /api/alerts/run ("Run alerts now"). Default for jobs queued before this field. */
+  trigger: z.enum(['schedule', 'manual']).default('schedule'),
   requestedAt: z.string().datetime(),
   dropAlert: z.object({
     defaultPct: z.number().min(0).max(100),
