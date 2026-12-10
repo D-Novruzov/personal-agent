@@ -12,6 +12,7 @@ import {
   pushTestResponseSchema,
   runBriefResponseSchema,
   settingsSchema,
+  settingsUpdateSchema,
   watchlistSchema,
 } from '@agent/contracts';
 import type { ZodType } from 'zod';
@@ -32,6 +33,7 @@ import type {
   PushTestResponse,
   RunBriefResponse,
   Settings,
+  SettingsUpdate,
   WatchlistItem,
 } from './types';
 
@@ -124,8 +126,8 @@ export class HttpApiClient implements ApiClient {
     return this.getJson('/settings', settingsSchema);
   }
 
-  updateSettings(settings: Settings): Promise<Settings> {
-    return this.send('PUT', '/settings', settingsSchema, settings);
+  updateSettings(update: SettingsUpdate): Promise<Settings> {
+    return this.send('PUT', '/settings', settingsSchema, settingsUpdateSchema.parse(update));
   }
 
   getWatchlist(): Promise<WatchlistItem[]> {

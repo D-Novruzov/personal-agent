@@ -29,11 +29,13 @@ export interface ToolDeps {
   timeZone: string;
 }
 
-/** Settings keys read by tools (values are numbers). */
+/** Settings keys (the Settings table is key/value). */
 export const SETTING_KEYS = {
   alertDropPctDefault: 'alertDropPctDefault',
   deadlineWarningHours: 'deadlineWarningHours',
   deadlineScanDays: 'deadlineScanDays',
+  replyLanguage: 'replyLanguage',
+  voiceLanguage: 'voiceLanguage',
 } as const;
 
 /** Settings-key prefix for remember/recall facts. */

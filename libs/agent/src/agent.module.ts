@@ -16,6 +16,7 @@ import {
 } from '@agent/core';
 import type { ActionRepository, SettingsRepository } from '@agent/core';
 import { AgentOptions, type AgentOptionsConfig, type Fact } from './agent-options';
+import { replyLanguageSetting } from './language';
 import type { ToolRegistry } from './tool-registry';
 import {
   createToolRegistry,
@@ -62,6 +63,7 @@ export function agentConfigFromEnv(
     facts: () => loadFacts(settings),
     deadlineScanDays: () =>
       numberSetting(settings, SETTING_KEYS.deadlineScanDays, DEFAULT_DEADLINE_SCAN_DAYS),
+    replyLanguage: () => replyLanguageSetting(settings),
   };
 }
 

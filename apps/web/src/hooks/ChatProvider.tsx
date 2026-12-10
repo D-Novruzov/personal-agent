@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useApiClient } from '../api';
+import type { VoiceLanguage } from '../api/types';
 
 export interface ChatMessage {
   id: string;
@@ -34,7 +35,8 @@ export interface ChatState {
   messages: ChatMessage[];
   tools: ToolActivity[];
   streaming: boolean;
-  send: (message: string, voiceMode: boolean) => Promise<void>;
+  /** `voiceLanguage`: the dictation language when the message was dictated. */
+  send: (message: string, voiceMode: boolean, voiceLanguage?: VoiceLanguage) => Promise<void>;
   stop: () => void;
   newSession: () => void;
   /** Registers a listener; returns the unregister function. */
@@ -128,7 +130,7 @@ export function ChatProvider({ children }: { children: ReactNode }) {
   }, [messages, sessionId]);
 
   const send = useCallback(
-    async (message: string, voiceMode: boolean) => {
+    async (message: string, voiceMode: boolean, voiceLanguage?: VoiceLanguage) => {
       if (!message.trim() || streamingRef.current) return;
       const gen = generation.current;
       const live = () => gen === generation.current;
@@ -150,7 +152,12 @@ export function ChatProvider({ children }: { children: ReactNode }) {
 
       try {
         await api.chat(
-          { message, sessionId: sessionRef.current, voiceMode },
+          {
+            message,
+            sessionId: sessionRef.current,
+            voiceMode,
+            ...(voiceMode && voiceLanguage ? { voiceLanguage } : {}),
+          },
           {
             onToken: (text) => {
               if (!live()) return;

@@ -12,6 +12,7 @@ import type {
   PushTestResponse,
   RunBriefResponse,
   Settings,
+  SettingsUpdate,
   WatchlistItem,
 } from './types';
 import type { ChatRequest } from '@agent/contracts';
@@ -39,7 +40,8 @@ export interface ApiClient {
 
   // Settings
   getSettings(): Promise<Settings>;
-  updateSettings(settings: Settings): Promise<Settings>;
+  /** Any subset of the settings; resolves to all of them. */
+  updateSettings(update: SettingsUpdate): Promise<Settings>;
 
   // Watchlist
   getWatchlist(): Promise<WatchlistItem[]>;

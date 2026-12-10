@@ -1,13 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { VoiceLanguage } from '../api/types';
 
 // Minimal typing for the Web Speech API (not in the TS DOM lib).
-interface SpeechRecognitionLike {
+interface RecognitionResultLike {
+  isFinal?: boolean;
+  [index: number]: { transcript: string } | undefined;
+  length: number;
+}
+export interface SpeechRecognitionLike {
   lang: string;
   continuous: boolean;
   interimResults: boolean;
   start(): void;
   stop(): void;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onresult: ((event: { results: ArrayLike<RecognitionResultLike> }) => void) | null;
   onerror: ((event: { error: string }) => void) | null;
   onend: (() => void) | null;
 }
@@ -22,34 +28,60 @@ function getRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+const LANGUAGE_NAME: Record<VoiceLanguage, string> = { 'en-US': 'English', 'ka-GE': 'Georgian' };
+
+/** What to show for a recognition error; null for errors the user caused on purpose (stop). */
+export function speechErrorText(code: string, lang: VoiceLanguage): string | null {
+  switch (code) {
+    case 'aborted':
+      return null;
+    case 'no-speech':
+      return "Didn't hear anything. Tap the mic and try again.";
+    case 'not-allowed':
+    case 'service-not-allowed':
+      return 'Allow the microphone for this site in Chrome settings';
+    case 'network':
+      return 'Speech recognition needs a network connection. Check it and try again.';
+    case 'language-not-supported':
+      return `${LANGUAGE_NAME[lang]} speech recognition isn't available on this device.`;
+    case 'audio-capture':
+      return 'No microphone found.';
+    default:
+      return `Speech recognition failed (${code}).`;
+  }
+}
+
 export interface SpeechInput {
   supported: boolean;
   listening: boolean;
-  transcript: string;
+  /** Human-readable error of the last session, or null. */
   error: string | null;
   start: () => void;
   stop: () => void;
 }
 
 /**
- * Push-to-talk speech recognition. Feature-detected so callers can hide the
- * mic when unsupported. Isolated in a hook to allow a server-side STT swap.
- * `onFinal` fires with the recognized text when a session ends.
+ * Speech recognition in `lang` (the voiceLanguage setting — never
+ * navigator.language). Interim and final text go to `onTranscript` as the user
+ * speaks, so the caller can put them in the text box; nothing is ever sent
+ * automatically. Feature-detected so callers can hide the mic when unsupported.
  */
-export function useSpeechInput(lang = 'en-US', onFinal?: (text: string) => void): SpeechInput {
+export function useSpeechInput(
+  lang: VoiceLanguage,
+  onTranscript: (text: string, final: boolean) => void,
+): SpeechInput {
   const ctor = getRecognitionCtor();
   const supported = ctor !== null;
   const [listening, setListening] = useState(false);
-  const [transcript, setTranscript] = useState('');
   const [error, setError] = useState<string | null>(null);
   const recRef = useRef<SpeechRecognitionLike | null>(null);
-  const finalRef = useRef('');
+  const onTranscriptRef = useRef(onTranscript);
+  onTranscriptRef.current = onTranscript;
 
   const start = useCallback(() => {
     if (!ctor) return;
     setError(null);
-    setTranscript('');
-    finalRef.current = '';
+    recRef.current?.stop();
 
     const rec = new ctor();
     rec.lang = lang;
@@ -57,22 +89,28 @@ export function useSpeechInput(lang = 'en-US', onFinal?: (text: string) => void)
     rec.interimResults = true;
     rec.onresult = (event) => {
       let text = '';
+      let final = true;
       for (let i = 0; i < event.results.length; i++) {
-        text += event.results[i]?.[0]?.transcript ?? '';
+        const result = event.results[i];
+        text += result?.[0]?.transcript ?? '';
+        if (!result?.isFinal) final = false;
       }
-      finalRef.current = text;
-      setTranscript(text);
+      onTranscriptRef.current(text.trim(), final);
     };
-    rec.onerror = (event) => setError(event.error);
+    rec.onerror = (event) => setError(speechErrorText(event.error, lang));
     rec.onend = () => {
+      if (recRef.current === rec) recRef.current = null;
       setListening(false);
-      const text = finalRef.current.trim();
-      if (text) onFinal?.(text);
     };
     recRef.current = rec;
-    rec.start();
-    setListening(true);
-  }, [ctor, lang, onFinal]);
+    try {
+      rec.start();
+      setListening(true);
+    } catch (err) {
+      recRef.current = null;
+      setError(`Could not start speech recognition: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }, [ctor, lang]);
 
   const stop = useCallback(() => {
     recRef.current?.stop();
@@ -80,5 +118,5 @@ export function useSpeechInput(lang = 'en-US', onFinal?: (text: string) => void)
 
   useEffect(() => () => recRef.current?.stop(), []);
 
-  return { supported, listening, transcript, error, start, stop };
+  return { supported, listening, error, start, stop };
 }

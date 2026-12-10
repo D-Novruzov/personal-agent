@@ -18,3 +18,4 @@ export * from './agents/researcher';
 export * from './agent.module';
 export * from './market-context';
 export * from './deadline-scan';
+export * from './language';

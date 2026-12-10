@@ -33,11 +33,21 @@ export type RunBriefResponse = z.infer<typeof runBriefResponseSchema>;
 
 // ---- POST /api/chat (SSE stream) -------------------------------------------
 
+/** Speech recognition language (BCP 47) for dictation. */
+export const voiceLanguageSchema = z.enum(['en-US', 'ka-GE']);
+export type VoiceLanguage = z.infer<typeof voiceLanguageSchema>;
+
+/** Language of the agent's replies: "auto" = the language of the user's message. */
+export const replyLanguageSchema = z.enum(['auto', 'en', 'ka']);
+export type ReplyLanguage = z.infer<typeof replyLanguageSchema>;
+
 export const chatRequestSchema = z.object({
   message: z.string().min(1),
   sessionId: z.string().optional(),
-  /** True when the message came from speech input (mic). */
+  /** True when the message came from speech input (mic), possibly corrected by hand. */
   voiceMode: z.boolean(),
+  /** The dictation language, when voiceMode is true. */
+  voiceLanguage: voiceLanguageSchema.optional(),
 });
 export type ChatRequest = z.infer<typeof chatRequestSchema>;
 
@@ -143,8 +153,16 @@ export const settingsSchema = z.object({
   deadlineWarningHours: z.number().int().min(0),
   /** Days of UNIVERSITY inbox mail (read or unread) the brief scans for deadlines. */
   deadlineScanDays: z.number().int().min(1).max(60),
+  /** Reply language in chat; scheduled runs (brief, notifications) use English for "auto". */
+  replyLanguage: replyLanguageSchema,
+  /** Speech recognition language for the mic. */
+  voiceLanguage: voiceLanguageSchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
+
+/** PUT /api/settings body: any subset; omitted settings keep their value. Returns all settings. */
+export const settingsUpdateSchema = settingsSchema.partial();
+export type SettingsUpdate = z.infer<typeof settingsUpdateSchema>;
 
 // ---- GET/POST/DELETE /api/watchlist ----------------------------------------
 

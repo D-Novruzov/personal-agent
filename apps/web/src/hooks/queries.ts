@@ -3,6 +3,8 @@ import { useApiClient } from '../api';
 import type {
   EmailActionPayload,
   Settings,
+  SettingsUpdate,
+  VoiceLanguage,
   WatchlistItem,
   DeadlineStatus,
 } from '../api/types';
@@ -82,7 +84,29 @@ export function useUpdateSettings() {
   const api = useApiClient();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (settings: Settings) => api.updateSettings(settings),
+    mutationFn: (update: SettingsUpdate) => api.updateSettings(update),
+    onSuccess: (data) => qc.setQueryData(qk.settings, data),
+  });
+}
+
+/**
+ * The chat's EN / ქა toggle: switches the dictation language at once
+ * (optimistic) and persists it; rolls back if the save fails.
+ */
+export function useSetVoiceLanguage() {
+  const api = useApiClient();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (voiceLanguage: VoiceLanguage) => api.updateSettings({ voiceLanguage }),
+    onMutate: async (voiceLanguage) => {
+      await qc.cancelQueries({ queryKey: qk.settings });
+      const previous = qc.getQueryData<Settings>(qk.settings);
+      if (previous) qc.setQueryData<Settings>(qk.settings, { ...previous, voiceLanguage });
+      return { previous };
+    },
+    onError: (_err, _lang, ctx) => {
+      if (ctx?.previous) qc.setQueryData(qk.settings, ctx.previous);
+    },
     onSuccess: (data) => qc.setQueryData(qk.settings, data),
   });
 }

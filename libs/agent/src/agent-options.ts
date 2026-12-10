@@ -30,6 +30,8 @@ import {
   type SdkOptions,
 } from './sdk';
 import { deadlineScanQuery } from './deadline-scan';
+import { DEFAULT_REPLY_LANGUAGE, replyLanguagePromptValue } from './language';
+import type { ReplyLanguage } from '@agent/contracts';
 import { buildSdkEnv } from './sdk-env';
 import { BUILTIN, MCP_SERVER_NAME, mcpName } from './tool-names';
 import type { ToolRegistry } from './tool-registry';
@@ -71,6 +73,8 @@ export interface AgentOptionsConfig {
   facts?: () => Promise<Fact[]>;
   /** Settings.deadlineScanDays: the chat prompt's default deadline-search window. */
   deadlineScanDays?: () => Promise<number>;
+  /** Settings.replyLanguage: {{replyLanguage}} in the chat and scheduled system prompts. */
+  replyLanguage?: () => Promise<ReplyLanguage>;
 }
 
 const FACTS_MAX_CHARS = 1_500;
@@ -190,11 +194,21 @@ export class AgentOptions {
     };
   }
 
-  /** prompts/<mode>.system.md; chat also gets its default deadline-search query. */
+  /**
+   * prompts/<mode>.system.md. chat and scheduled get the reply language
+   * ("auto" means English for scheduled runs); chat also its default
+   * deadline-search query.
+   */
   private async systemPrompt(mode: RunMode): Promise<string> {
-    if (mode !== 'chat') return this.prompts.system(mode);
+    if (mode === 'execute-action') return this.prompts.system(mode);
+    const reply = (await this.config.replyLanguage?.()) ?? DEFAULT_REPLY_LANGUAGE;
+    const replyLanguage = replyLanguagePromptValue(reply, mode);
+    if (mode === 'scheduled') return this.prompts.render('scheduled.system.md', { replyLanguage });
     const days = (await this.config.deadlineScanDays?.()) ?? DEFAULT_DEADLINE_SCAN_DAYS;
-    return this.prompts.render('chat.system.md', { deadlineQuery: deadlineScanQuery(days) });
+    return this.prompts.render('chat.system.md', {
+      deadlineQuery: deadlineScanQuery(days),
+      replyLanguage,
+    });
   }
 }
 

@@ -1,12 +1,15 @@
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { useLatestBrief, useRunBrief } from '../hooks/queries';
+import { useLatestBrief, useRunBrief, useSettings } from '../hooks/queries';
 import { useSpeaker } from '../hooks/useSpeaker';
 
 export function BriefScreen() {
   const { data: brief, isLoading } = useLatestBrief();
   const runBrief = useRunBrief();
-  const speaker = useSpeaker(navigator.language || 'en-US');
+  const settings = useSettings();
+  // The brief is written in the reply language ("auto" = English for scheduled runs);
+  // the speaker reads it with a voice for the language its text is actually in.
+  const speaker = useSpeaker(settings.data?.replyLanguage === 'ka' ? 'ka' : 'en');
 
   return (
     <div className="p-4">
@@ -39,6 +42,12 @@ export function BriefScreen() {
           </button>
         </div>
       </div>
+
+      {speaker.notice && (
+        <p role="status" className="mb-3 text-xs text-slate-400">
+          {speaker.notice}
+        </p>
+      )}
 
       {runBrief.data && (
         <p role="status" className="mb-3 text-sm text-slate-500 dark:text-slate-400">

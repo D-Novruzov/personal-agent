@@ -53,7 +53,9 @@ const SDK_ENV = {
 const prompts = new PromptLoader();
 const CHAT_PROMPT = prompts.render('chat.system.md', {
   deadlineQuery: 'in:inbox -from:me newer_than:15d',
+  replyLanguage: 'auto',
 });
+const SCHEDULED_PROMPT = prompts.render('scheduled.system.md', { replyLanguage: 'English' });
 
 function agentOptions(config: Partial<AgentOptionsConfig> = {}) {
   return new AgentOptions(
@@ -187,7 +189,7 @@ describe('AgentOptions.build — exact options per run profile', () => {
     const o = await r.build('scheduled', {
       skills: ['morning-brief', 'stock-research'],
     });
-    expect(o.systemPrompt).toBe(prompts.system('scheduled'));
+    expect(o.systemPrompt).toBe(SCHEDULED_PROMPT);
     expect(snapshot(o)).toEqual({
       cwd: '/app/agent-home',
       settingSources: ['project'],
@@ -363,5 +365,25 @@ describe('factsBlock', () => {
     expect(factsBlock([])).toBe('');
     const many = Array.from({ length: 200 }, (_, i) => ({ key: `k${i}`, value: 'x'.repeat(40) }));
     expect(factsBlock(many).length).toBeLessThan(1_700);
+  });
+});
+
+describe('reply language (Settings.replyLanguage)', () => {
+  it('chat: "auto" by default; the setting names a fixed language', async () => {
+    expect((await agentOptions().build('chat')).systemPrompt).toContain(
+      'Reply language setting: auto.',
+    );
+    const ka = await agentOptions({ replyLanguage: async () => 'ka' }).build('chat');
+    expect(ka.systemPrompt).toContain('Reply language setting: Georgian.');
+    expect(ka.systemPrompt).not.toContain('{{replyLanguage}}');
+  });
+
+  it('scheduled runs write English for "auto", Georgian for "ka"', async () => {
+    const auto = await agentOptions().build('scheduled', { skills: ['morning-brief'] });
+    expect(auto.systemPrompt).toContain('in English.');
+    const ka = await agentOptions({ replyLanguage: async () => 'ka' }).build('scheduled', {
+      skills: ['morning-brief'],
+    });
+    expect(ka.systemPrompt).toContain('in Georgian.');
   });
 });

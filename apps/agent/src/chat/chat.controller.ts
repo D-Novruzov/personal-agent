@@ -1,11 +1,28 @@
-import { BadRequestException, Body, Controller, Logger, Post, Req, Res } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Inject,
+  Logger,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { AgentOptions, checkInit, loadSdk } from '@agent/agent';
+import {
+  AgentOptions,
+  checkInit,
+  loadSdk,
+  PromptLoader,
+  replyLanguageSetting,
+  voiceLanguageSetting,
+} from '@agent/agent';
+import { SETTINGS_REPOSITORY } from '@agent/core';
+import type { SettingsRepository } from '@agent/core';
 import { chatRequestSchema } from '@agent/contracts';
 import type { ChatEvent } from './sse-events';
 import { streamChatTurn } from './chat-run';
-
-const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Markdown]';
+import { chatPrompt } from './chat-prompt';
 
 /**
  * POST /api/chat — Server-Sent Events.
@@ -16,8 +33,12 @@ const VOICE_NOTE = '[voice input — answer in 1-3 short spoken sentences, no Ma
 @Controller('chat')
 export class ChatController {
   private readonly logger = new Logger(ChatController.name);
+  private readonly prompts = new PromptLoader();
 
-  constructor(private readonly agentOptions: AgentOptions) {}
+  constructor(
+    private readonly agentOptions: AgentOptions,
+    @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
+  ) {}
 
   @Post()
   async chat(
@@ -27,7 +48,7 @@ export class ChatController {
   ): Promise<void> {
     const parsed = chatRequestSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    const { message, sessionId, voiceMode } = parsed.data;
+    const { sessionId } = parsed.data;
 
     reply.hijack();
     const res = reply.raw;
@@ -47,7 +68,11 @@ export class ChatController {
 
     try {
       const { query } = await loadSdk();
-      const prompt = voiceMode ? `${VOICE_NOTE}\n\n${message}` : message;
+      const [replyLanguage, voiceLanguage] = await Promise.all([
+        replyLanguageSetting(this.settings),
+        voiceLanguageSetting(this.settings),
+      ]);
+      const prompt = chatPrompt(parsed.data, { replyLanguage, voiceLanguage }, this.prompts);
       const agentOptions = this.agentOptions;
       const start = async function* (resume: string | undefined) {
         if (abortController.signal.aborted) return;

@@ -127,6 +127,22 @@ sequenceDiagram
   Note over U,C: Session lives in the SDK only; no chat history in our DB.
 ```
 
+### Language and voice
+
+- `Settings.replyLanguage` (`auto` | `en` | `ka`, default `auto`): chat answers in the language of
+  the user's message (`auto`) or always in the fixed language; scheduled runs (brief, notification
+  text) use English for `auto`. Tickers, numbers, names and email subjects are never translated;
+  prompts, skills and JSON keys stay English. Dictated email drafts keep their language.
+- `Settings.voiceLanguage` (`en-US` | `ka-GE`, default `ka-GE`) is the speech-recognition language
+  (never `navigator.language`); the chat's EN / ქა toggle changes it (optimistic, `PUT /api/settings`
+  with just that field). Dictation fills the text box (interim + final); the user corrects it and
+  taps Send. The request carries `voiceMode` and `voiceLanguage`; the server prepends
+  `prompts/voice-note.md` ("dictated in Georgian (ka-GE); recognition may contain mistakes; answer in
+  1–3 short sentences in Georgian, no Markdown").
+- Speech output picks a `speechSynthesis` voice matching the reply's language (waiting for the async
+  `voiceschanged` list on Android). Without one, nothing is read — never Georgian with an English
+  voice — and the app says "No Georgian voice on this device; reply shown as text".
+
 ### Morning brief
 
 ```mermaid

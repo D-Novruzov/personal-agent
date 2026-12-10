@@ -6,45 +6,45 @@ import {
   SETTINGS_REPOSITORY,
 } from '@agent/core';
 import type { SettingsRepository } from '@agent/core';
-import { settingsSchema, type Settings } from '@agent/contracts';
+import {
+  numberSetting,
+  replyLanguageSetting,
+  SETTING_KEYS,
+  voiceLanguageSetting,
+} from '@agent/agent';
+import { settingsSchema, settingsUpdateSchema, type Settings, type SettingsUpdate } from '@agent/contracts';
 
-const SETTING_KEYS = {
-  alertDropPctDefault: 'alertDropPctDefault',
-  deadlineWarningHours: 'deadlineWarningHours',
-  deadlineScanDays: 'deadlineScanDays',
-} as const;
-
+/** GET/PUT /api/settings over the key/value Settings table, with code-defined defaults. */
 @Injectable()
 export class SettingsService {
   constructor(@Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository) {}
 
   async get(): Promise<Settings> {
-    const [alertDropPctDefault, deadlineWarningHours, deadlineScanDays] = await Promise.all([
-      this.settings.get(SETTING_KEYS.alertDropPctDefault),
-      this.settings.get(SETTING_KEYS.deadlineWarningHours),
-      this.settings.get(SETTING_KEYS.deadlineScanDays),
-    ]);
+    const s = this.settings;
+    const [alertDropPctDefault, deadlineWarningHours, deadlineScanDays, replyLanguage, voiceLanguage] =
+      await Promise.all([
+        numberSetting(s, SETTING_KEYS.alertDropPctDefault, DEFAULT_DROP_ALERT_PCT),
+        numberSetting(s, SETTING_KEYS.deadlineWarningHours, DEFAULT_DEADLINE_WARNING_HOURS),
+        numberSetting(s, SETTING_KEYS.deadlineScanDays, DEFAULT_DEADLINE_SCAN_DAYS),
+        replyLanguageSetting(s),
+        voiceLanguageSetting(s),
+      ]);
     return settingsSchema.parse({
-      alertDropPctDefault:
-        typeof alertDropPctDefault?.value === 'number'
-          ? alertDropPctDefault.value
-          : DEFAULT_DROP_ALERT_PCT,
-      deadlineWarningHours:
-        typeof deadlineWarningHours?.value === 'number'
-          ? deadlineWarningHours.value
-          : DEFAULT_DEADLINE_WARNING_HOURS,
-      deadlineScanDays:
-        typeof deadlineScanDays?.value === 'number'
-          ? deadlineScanDays.value
-          : DEFAULT_DEADLINE_SCAN_DAYS,
+      alertDropPctDefault,
+      deadlineWarningHours,
+      deadlineScanDays,
+      replyLanguage,
+      voiceLanguage,
     });
   }
 
-  async update(input: Settings): Promise<Settings> {
-    const settings = settingsSchema.parse(input);
-    await this.settings.set(SETTING_KEYS.alertDropPctDefault, settings.alertDropPctDefault);
-    await this.settings.set(SETTING_KEYS.deadlineWarningHours, settings.deadlineWarningHours);
-    await this.settings.set(SETTING_KEYS.deadlineScanDays, settings.deadlineScanDays);
-    return settings;
+  /** Stores the given settings (any subset; the others keep their value) and returns all of them. */
+  async update(input: SettingsUpdate): Promise<Settings> {
+    const update = settingsUpdateSchema.parse(input);
+    for (const key of Object.keys(SETTING_KEYS) as Array<keyof typeof SETTING_KEYS>) {
+      const value = update[key];
+      if (value !== undefined) await this.settings.set(SETTING_KEYS[key], value);
+    }
+    return this.get();
   }
 }

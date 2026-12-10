@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { chatPrompt } from './chat-prompt';
 import type { SdkMessage } from '@agent/agent';
 import { RESET_NOTE, streamChatTurn, type StartRun } from './chat-run';
 import type { ChatEvent } from './sse-events';
@@ -106,5 +107,31 @@ describe('streamChatTurn', () => {
     const sdk = fakeSdk();
     const events = await run(sdk.start);
     expect(events.map((e) => e.type)).toEqual(['token', 'done']);
+  });
+});
+
+describe('chatPrompt: dictated messages carry their language', () => {
+  const settings = { replyLanguage: 'auto' as const, voiceLanguage: 'ka-GE' as const };
+
+  it('a typed message is sent as is', () => {
+    expect(chatPrompt({ message: 'hi', voiceMode: false }, settings)).toBe('hi');
+  });
+
+  it('a dictated Georgian message gets the Georgian voice note', () => {
+    const p = chatPrompt(
+      { message: 'რა ხდება ბაზარზე?', voiceMode: true, voiceLanguage: 'ka-GE' },
+      settings,
+    );
+    expect(p).toBe(
+      '[voice input, dictated in Georgian (ka-GE); speech recognition may contain mistakes, interpret them sensibly; answer in 1–3 short sentences in Georgian, no Markdown]\n\nრა ხდება ბაზარზე?',
+    );
+  });
+
+  it('uses the voiceLanguage setting when the client sent none, and a fixed reply language', () => {
+    const p = chatPrompt(
+      { message: 'hello', voiceMode: true },
+      { replyLanguage: 'en', voiceLanguage: 'ka-GE' },
+    );
+    expect(p).toMatch(/^\[voice input, dictated in Georgian \(ka-GE\);.*in English, no Markdown\]/);
   });
 });

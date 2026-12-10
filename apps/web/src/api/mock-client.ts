@@ -13,6 +13,7 @@ import type {
   PushTestResponse,
   RunBriefResponse,
   Settings,
+  SettingsUpdate,
   WatchlistItem,
 } from './types';
 import type { ChatRequest } from '@agent/contracts';
@@ -113,6 +114,8 @@ export class MockApiClient implements ApiClient {
     alertDropPctDefault: 5,
     deadlineWarningHours: 48,
     deadlineScanDays: 15,
+    replyLanguage: 'auto',
+    voiceLanguage: 'ka-GE',
   };
 
   async getLatestBrief(): Promise<Brief> {
@@ -184,8 +187,8 @@ export class MockApiClient implements ApiClient {
     return this.settings;
   }
 
-  async updateSettings(settings: Settings): Promise<Settings> {
-    this.settings = settings;
+  async updateSettings(update: SettingsUpdate): Promise<Settings> {
+    this.settings = { ...this.settings, ...update };
     return this.settings;
   }
 

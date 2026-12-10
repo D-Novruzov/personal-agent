@@ -112,6 +112,7 @@ Evaluation order: hooks → deny rules → ask rules → permission mode → all
 | System prompts in `.md`: role, goal, explicit criteria, output format, 1–2 examples                  | `libs/agent/prompts/*.system.md`                                      |
 | XML tags for context blocks: `<topics>`, `<watchlist>`, `<deadlines>`, `<facts>`                     | `prompts/run-brief.task.md`, `run-alerts.task.md`, `agent-options.ts` |
 | A short persistent-facts block (from `remember`) is appended to the system prompt instead of history | `agent-options.ts` (`factsBlock`)                                     |
+| Reply language (`Settings.replyLanguage`) fills `{{replyLanguage}}` in the chat and scheduled system prompts ("auto" = English for scheduled runs); dictated chat turns start with `prompts/voice-note.md` naming the dictation and answer language | `agent-options.ts`, `language.ts`, `chat-prompt.ts` |
 
 ## Could not apply / deviations
 

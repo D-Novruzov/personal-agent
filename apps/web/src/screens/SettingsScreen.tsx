@@ -8,7 +8,7 @@ import {
 } from '../hooks/queries';
 import { useApiClient } from '../api';
 import { enablePush, pushFailureText, type PushEnableResult } from '../lib/push';
-import type { Settings } from '../api/types';
+import type { ReplyLanguage, Settings, VoiceLanguage } from '../api/types';
 
 export function SettingsScreen() {
   const api = useApiClient();
@@ -160,6 +160,36 @@ export function SettingsScreen() {
             onChange={(event) => set('deadlineScanDays', Number(event.target.value))}
             className="ml-2 w-20 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
           />
+        </label>
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="font-medium">Language</h2>
+        <label className="block text-sm">
+          Reply language
+          <select
+            value={form.replyLanguage}
+            onChange={(event) => set('replyLanguage', event.target.value as ReplyLanguage)}
+            className="ml-2 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
+          >
+            <option value="auto">Auto (language of my message)</option>
+            <option value="en">English</option>
+            <option value="ka">ქართული (Georgian)</option>
+          </select>
+        </label>
+        <p className="text-xs text-slate-400">
+          The brief and notifications use this language; with Auto they are in English.
+        </p>
+        <label className="block text-sm">
+          Dictation language
+          <select
+            value={form.voiceLanguage}
+            onChange={(event) => set('voiceLanguage', event.target.value as VoiceLanguage)}
+            className="ml-2 rounded-lg border border-slate-300 bg-transparent px-2 py-1 dark:border-slate-700"
+          >
+            <option value="ka-GE">ქართული (ka-GE)</option>
+            <option value="en-US">English (en-US)</option>
+          </select>
         </label>
       </section>
 
