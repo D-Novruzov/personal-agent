@@ -140,8 +140,8 @@ sequenceDiagram
   participant R as query() (scheduled options)
   participant DB as postgres
   Cron->>Sch: tick "morning-brief" (07:30 APP_TZ)
-  Sch->>DB: JobRun morning-brief RUNNING
-  Sch->>Q: enqueue run-brief, singletonKey brief:<local date>
+  Sch->>DB: JobRun morning-brief RUNNING; already SUCCEEDED today? -> skipped
+  Sch->>Q: enqueue run-brief, singletonKey brief:<local date> (1-day slot)
   Sch->>DB: JobRun SUCCEEDED
   Q->>J: run-brief
   J->>DB: JobRun run-brief RUNNING; enabled topics, watchlist, deadlines
@@ -169,8 +169,10 @@ tool records every covered item in `AlertSent`: one notification per (kind, subj
 scheduler (pg-boss schedule:true)            agent (pg-boss schedule:false)
 morning-brief tick ── enqueue ──▶ run-brief ───────────┐
 daily-alerts tick  ── enqueue ──▶ run-alerts ──────────┤ final failure
-POST /api/brief/run ─ enqueue ──▶ run-brief            ├──────────────▶ job-failed ─▶ notify_user
+POST /api/brief/run ─ enqueue ──▶ run-brief            ├──────────────▶ job-failed ─▶ push
 POST /actions/:id/approve ──────▶ execute-approved-action ┘
+tick fails on its last attempt ─▶ notify-failure ─────────────────────────────────▶ push
+POST /api/admin/run-tick/:job (agent, localhost) ─ same TickRunner as the cron ─▶ run-brief / run-alerts
 ```
 
 | Queue                     | Retries          | Expires | Dead letter  | Idempotency key                                                       |
@@ -179,23 +181,43 @@ POST /actions/:id/approve ──────▶ execute-approved-action ┘
 | `daily-alerts` (tick)     | 2, after 60 s    | default | —            | —                                                                     |
 | `run-brief`               | 1, after 600 s   | 30 min  | `job-failed` | `brief:<local date>` (1-day slot); manual `brief:manual` (120 s slot) |
 | `run-alerts`              | 0                | 20 min  | `job-failed` | `alerts:<local date>` (1-day slot)                                    |
-| `execute-approved-action` | 0 (never resend) | 10 min  | `job-failed` | —                                                                     |
+| `execute-approved-action` | 0 (never resend) | 10 min  | `job-failed` | `action:<id>` (1-hour slot)                                           |
 | `job-failed`              | 0                | 5 min   | —            | notify once per queue per day (AlertSent)                             |
+| `notify-failure`          | 2, after 60 s    | 5 min   | —            | `notify-failure:<tick>:<local date>` (1-day slot)                     |
 
 - Policies live in `libs/queue/src/queue-policies.ts` and are applied with pg-boss
   `createQueue` + `updateQueue` (10.4: `createQueue` does nothing for an existing queue).
-- Idempotency: pg-boss only enforces `singletonKey` together with `singletonSeconds` (a slot
-  aligned to the Unix epoch). The local date in the key keeps days apart; the slot catches repeats
-  within the day (cron tick + catch-up, a retried tick). A double tap on "Brief me now" within the
-  same 2-minute slot gets `{status: "already_running"}`.
+- **pg-boss options** come only from `pgBossOptions()` (`libs/queue/src/pg-boss-config.ts`), so the
+  scheduler and the agent agree: `archiveCompletedAfterSeconds` is 2 days. pg-boss rejects a
+  `singletonSeconds` larger than the archive interval (the default 12 h rejected every 1-day slot,
+  so no scheduled run ever started); a slot only deduplicates while the earlier job is still in
+  the job table. Every send-option shape lives in `libs/queue/src/send-options.ts`.
+- **Startup self-check** (both containers): every queue policy and every send-option shape is run
+  through pg-boss's own validation, and every policy queue is created. A problem is logged as an
+  error; the agent's `GET /api/health` turns `degraded` (`queue.agent`), the scheduler records a
+  FAILED `scheduler-self-check` JobRun (shown as `queue.scheduler` in the agent's health) and
+  becomes unhealthy in `docker compose ps`.
+- Idempotency, twice: a daily tick first checks our own `JobRun` table — if this tick already
+  SUCCEEDED today (local date in APP_TZ) it records `skipped` and enqueues nothing. Then pg-boss's
+  `singletonKey` + `singletonSeconds` slot (aligned to the Unix epoch; the local date in the key
+  keeps days apart) catches a repeat that races past the check. A double tap on "Brief me now"
+  within the same 2-minute slot gets `{status: "already_running"}`.
+- Ticks run through `TickRunner` (`libs/queue/src/ticks`), shared by the scheduler's cron handler,
+  its catch-up and the agent's `POST /api/admin/run-tick/:job` (accepted only from 127.0.0.1 inside
+  the agent container: `docker compose exec agent …`). A tick that fails on its last attempt
+  enqueues `notify-failure`; the scheduler holds no push keys, so the agent sends
+  "Scheduled <job> failed" with the reason (once per tick per day).
 - Permanent errors: a consumer whose payload fails zod validation records `FAILED` and returns
   without throwing — no retry, no dead letter. Every other failure is recorded and rethrown.
-- Visibility: ticks and consumers each record a `JobRun` (consumers under their queue name);
-  `GET /api/jobs/recent` returns the last 20.
+- Visibility: ticks and consumers each record a `JobRun` (consumers under their queue name) with
+  an `outcome` line; `GET /api/jobs/recent` returns the last 20. Runs left `RUNNING` by a process
+  that died (restart, out of memory) are marked FAILED when that container starts again.
 - On scheduler start: schedules with no registered `ScheduledJob` are unscheduled; a job whose time
   today (APP_TZ) has passed without a successful run today runs once now (catch-up). Jobs are a
-  Nest multi-provider (`SCHEDULED_JOBS`): a new job is a class plus one entry in `JOBS`.
+  Nest multi-provider (`SCHEDULED_JOBS`, `TicksModule`): a new job is a class plus one entry in `TICK_JOBS`.
 - Only the scheduler's pg-boss runs the cron monitor (`schedule: true`).
+- `pnpm test:integration` runs the scheduled path against a real Postgres and pg-boss
+  (testcontainers, or `TEST_DATABASE_URL`).
 
 ### Approve -> send
 

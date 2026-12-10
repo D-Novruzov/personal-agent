@@ -60,7 +60,9 @@ services:
       - internal
     healthcheck:
       # PID 1 is the node process; it exits (and restarts) on fatal errors.
-      test: ['CMD-SHELL', 'kill -0 1']
+      # /tmp/scheduler-unhealthy exists while the startup pg-boss self-check
+      # fails (it lists the rejected options; also in the logs and /api/health).
+      test: ['CMD-SHELL', 'kill -0 1 && test ! -f /tmp/scheduler-unhealthy']
       interval: 60s
       timeout: 5s
       retries: 3

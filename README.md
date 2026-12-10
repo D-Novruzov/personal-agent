@@ -105,15 +105,22 @@ The agent applies migrations on start and serves the PWA at `/`. Its port is bou
 
 ## API
 
-| Method | Path                          |                                                                                               |
-| ------ | ----------------------------- | --------------------------------------------------------------------------------------------- |
-| `POST` | `/api/chat`                   | SSE stream (`token`, `tool`, `done {sessionId}`, `error`). Send `sessionId` back to continue. |
-| `GET`  | `/api/brief/latest`           | The single kept brief                                                                         |
-| `POST` | `/api/brief/run`              | Enqueue a brief now                                                                           |
-| `GET`  | `/api/actions?status=PENDING` | Drafts awaiting approval                                                                      |
-| `POST` | `/api/actions/:id/approve`    | Explicit approval -> enqueues `execute-approved-action`                                       |
-| `POST` | `/api/actions/:id/reject`     |                                                                                               |
-| `GET`  | `/api/health`                 |                                                                                               |
+| Method | Path                          |                                                                                                    |
+| ------ | ----------------------------- | -------------------------------------------------------------------------------------------------- |
+| `POST` | `/api/chat`                   | SSE stream (`token`, `tool`, `done {sessionId}`, `error`). Send `sessionId` back to continue.      |
+| `GET`  | `/api/brief/latest`           | The single kept brief                                                                              |
+| `POST` | `/api/brief/run`              | Enqueue a brief now                                                                                |
+| `GET`  | `/api/actions?status=PENDING` | Drafts awaiting approval                                                                           |
+| `POST` | `/api/actions/:id/approve`    | Explicit approval -> enqueues `execute-approved-action`                                            |
+| `POST` | `/api/actions/:id/reject`     |                                                                                                    |
+| `GET`  | `/api/health`                 | DB, accounts, push devices, pg-boss self-check (agent + scheduler)                                 |
+| `POST` | `/api/admin/run-tick/:job`    | Run `morning-brief` / `daily-alerts` exactly as the cron does. 127.0.0.1 inside the container only |
+
+Run a tick on the server (the request must come from inside the agent container; through the published port it arrives from the Docker gateway and is refused):
+
+```bash
+docker compose exec agent node -e "fetch('http://127.0.0.1:3000/api/admin/run-tick/morning-brief',{method:'POST'}).then(async r=>console.log(r.status,await r.text()))"
+```
 
 Schemas: `libs/contracts/src/web.ts`.
 
@@ -148,6 +155,7 @@ The Gmail **send** refresh tokens live in the agent container, next to the agent
 | `pnpm build`                                              | `tsc -b` over all libs + apps                                       |
 | `pnpm lint`                                               | ESLint incl. boundaries                                             |
 | `pnpm test`                                               | Vitest                                                              |
+| `pnpm test:integration`                                   | scheduled path against real Postgres + pg-boss (Docker)             |
 | `pnpm eval`                                               | eval cases against the real agent with fixture data (`evals/`)      |
 | `pnpm smoke`                                              | real-services smoke run, always a dry run (nothing written or sent) |
 | `pnpm db:generate` / `pnpm db:migrate` / `pnpm db:deploy` | Prisma (`DATABASE_URL` from `.env.agent`)                           |

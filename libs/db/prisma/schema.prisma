@@ -120,6 +120,8 @@ model JobRun {
   finishedAt DateTime?    @map("finished_at")
   status     JobRunStatus @default(RUNNING)
   error      String?
+  // What the run produced: "enqueued run-brief", "sent to 1 device(s)", "push failed: …".
+  outcome    String?
 
   @@index([jobName, startedAt])
   @@map("job_runs")

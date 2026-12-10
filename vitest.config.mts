@@ -12,6 +12,7 @@ export default defineConfig({
     environment: 'node',
     include: ['**/*.{test,spec}.ts'],
     // apps/web has its own jsdom-based Vitest config (pnpm --filter @agent/web test).
-    exclude: ['**/node_modules/**', '**/dist/**', 'apps/web/**'],
+    // *.int.spec.ts need Postgres: pnpm test:integration (vitest.integration.config.mts).
+    exclude: ['**/node_modules/**', '**/dist/**', 'apps/web/**', '**/*.int.spec.ts'],
   },
 });

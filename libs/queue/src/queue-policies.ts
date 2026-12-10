@@ -40,9 +40,30 @@ export const QUEUE_POLICIES: Readonly<Record<JobName, QueuePolicy>> = {
   },
   // The dead-letter consumer only notifies; a failed notification is not retried.
   [JOB_NAMES.JOB_FAILED]: { retryLimit: 0, expireInMinutes: 5 },
+  // A failed tick's push (the scheduler has no push keys). Not dead-lettered:
+  // if even this fails, the JobRun row still shows the tick's error.
+  [JOB_NAMES.NOTIFY_FAILURE]: { retryLimit: 2, retryDelay: 60, expireInMinutes: 5 },
 };
 
 /** Policy for a queue name; unknown names get pg-boss defaults (no options). */
 export function queuePolicy(name: string): QueuePolicy | undefined {
   return (QUEUE_POLICIES as Record<string, QueuePolicy>)[name];
+}
+
+/** A queue's policy as pg-boss createQueue/updateQueue options (10.4 stores expireInSeconds). */
+export function pgBossQueueOptions(name: string): {
+  retryLimit?: number;
+  retryDelay?: number;
+  expireInSeconds?: number;
+  deadLetter?: string;
+} {
+  const policy = queuePolicy(name);
+  if (!policy) return {};
+  const options = {
+    retryLimit: policy.retryLimit,
+    retryDelay: policy.retryDelay,
+    expireInSeconds: policy.expireInMinutes ? policy.expireInMinutes * 60 : undefined,
+    deadLetter: policy.deadLetter,
+  };
+  return Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
 }

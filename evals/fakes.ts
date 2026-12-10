@@ -319,4 +319,10 @@ export class NoJobRuns implements JobRunRepository {
   async succeededSince(): Promise<boolean> {
     return false;
   }
+  async lastRun(): Promise<JobRun | null> {
+    return null;
+  }
+  async failStale(): Promise<number> {
+    return 0;
+  }
 }

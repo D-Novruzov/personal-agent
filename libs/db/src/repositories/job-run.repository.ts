@@ -9,6 +9,7 @@ type JobRunRow = {
   finishedAt: Date | null;
   status: JobRunStatus;
   error: string | null;
+  outcome: string | null;
 };
 
 const toDomain = (row: JobRunRow): JobRun => ({
@@ -18,6 +19,7 @@ const toDomain = (row: JobRunRow): JobRun => ({
   finishedAt: row.finishedAt,
   status: row.status,
   error: row.error,
+  outcome: row.outcome,
 });
 
 @Injectable()
@@ -33,10 +35,11 @@ export class PrismaJobRunRepository implements JobRunRepository {
     id: string,
     status: Exclude<JobRunStatus, 'RUNNING'>,
     error: string | null = null,
+    outcome: string | null = null,
   ): Promise<JobRun> {
     const row = await this.prisma.jobRun.update({
       where: { id },
-      data: { status, error, finishedAt: new Date() },
+      data: { status, error, outcome, finishedAt: new Date() },
     });
     return toDomain(row as JobRunRow);
   }
@@ -52,5 +55,22 @@ export class PrismaJobRunRepository implements JobRunRepository {
       select: { id: true },
     });
     return row !== null;
+  }
+
+  async lastRun(jobName: string): Promise<JobRun | null> {
+    const row = await this.prisma.jobRun.findFirst({
+      where: { jobName },
+      orderBy: { startedAt: 'desc' },
+    });
+    return row ? toDomain(row as JobRunRow) : null;
+  }
+
+  async failStale(jobNames: readonly string[], before: Date, error: string): Promise<number> {
+    if (jobNames.length === 0) return 0;
+    const { count } = await this.prisma.jobRun.updateMany({
+      where: { jobName: { in: [...jobNames] }, status: 'RUNNING', startedAt: { lt: before } },
+      data: { status: 'FAILED', error, finishedAt: new Date() },
+    });
+    return count;
   }
 }

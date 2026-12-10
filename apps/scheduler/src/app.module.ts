@@ -1,16 +1,10 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { LoggerModule } from 'nestjs-pino';
-import { SCHEDULED_JOBS } from '@agent/core';
 import { DbModule } from '@agent/db';
-import { QueueModule } from '@agent/queue';
-import { SCHEDULER_CONFIG, schedulerEnv, validate } from './config/env';
-import { DailyAlertsJob } from './jobs/daily-alerts.job';
-import { MorningBriefJob } from './jobs/morning-brief.job';
+import { QueueModule, TicksModule } from '@agent/queue';
+import { tickConfig, validate } from './config/env';
 import { SchedulerService } from './scheduler.service';
-
-/** Every ScheduledJob. A new job = a new class + one entry here. */
-const JOBS = [MorningBriefJob, DailyAlertsJob];
 
 @Module({
   imports: [
@@ -19,13 +13,9 @@ const JOBS = [MorningBriefJob, DailyAlertsJob];
     DbModule,
     // Only the scheduler runs pg-boss's cron monitor.
     QueueModule.forRoot({ schedule: true }),
+    // The tick jobs (shared with the agent's admin run-tick endpoint).
+    TicksModule.forRoot(tickConfig),
   ],
-  providers: [
-    { provide: SCHEDULER_CONFIG, useFactory: schedulerEnv },
-    ...JOBS,
-    // Multi-provider: SchedulerService receives every job as one array.
-    { provide: SCHEDULED_JOBS, useFactory: (...jobs: unknown[]) => jobs, inject: JOBS },
-    SchedulerService,
-  ],
+  providers: [SchedulerService],
 })
 export class AppModule {}

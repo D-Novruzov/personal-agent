@@ -5,7 +5,7 @@ Personal agent built on the Claude Agent SDK. Read `docs/architecture.md` before
 ## Layout
 
 - `apps/agent` (`@agent/agent-app`) — NestJS/Fastify HTTP API + **all** agent runs (chat SSE, brief, approvals, pg-boss consumers). The only container with a port (`127.0.0.1:3000`).
-- `apps/scheduler` (`@agent/scheduler-app`) — pg-boss cron ticks only; each tick enqueues a job (`ScheduledJob` template method) and records a `JobRun`.
+- `apps/scheduler` (`@agent/scheduler-app`) — pg-boss cron ticks only; each tick enqueues a job (`ScheduledJob` template method, run through `TickRunner`) and records a `JobRun`. The tick jobs live in `libs/queue/src/ticks` so the agent's localhost `POST /api/admin/run-tick/:job` runs the same code.
 - `apps/web` — PWA; imports only `@agent/contracts`.
 - `libs/agent` — the agent core: `AgentOptions` (query() options per mode), `ToolRegistry`, run profiles, hooks, prompts, skills, subagents.
 - `libs/core` — ports, domain types, Symbol DI tokens, pattern bases. Imports nothing.
@@ -38,6 +38,8 @@ Keep it updated when you change how `AgentOptions` configures the SDK.
 - Prompts live in `libs/agent/prompts/*.md`; skills in `apps/agent/agent-home/.claude/skills/<name>/SKILL.md` (the SDK `cwd`). Never inline prompts in code.
 - Topics are data (`Topic` table). Adding a topic must not need a code change.
 - Containers communicate only through Postgres (pg-boss jobs, `actions` table). No HTTP between services.
+- pg-boss options come only from `pgBossOptions()` and send options only from `libs/queue/src/send-options.ts`:
+  the startup self-check validates exactly those. Never pass a `singletonSeconds` above the archive interval.
 - Ports & adapters: depend on interfaces + tokens from `libs/core`; bind adapters only in `apps/agent/src/adapters/adapters.module.ts`.
 
 ## Boundaries (ESLint enforces; `pnpm lint` must pass)
@@ -66,6 +68,7 @@ Keep it updated when you change how `AgentOptions` configures the SDK.
 ```bash
 pnpm lint        # ESLint incl. architecture boundaries
 pnpm test        # Vitest (no build needed)
+pnpm test:integration  # real Postgres + pg-boss (Docker via testcontainers, or TEST_DATABASE_URL)
 pnpm build       # tsc -b
 pnpm eval        # eval cases: real agent, fixture-backed ports (token from .env.agent)
 pnpm smoke       # real-services smoke run (needs Postgres on 127.0.0.1:5432)

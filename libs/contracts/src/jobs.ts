@@ -33,9 +33,22 @@ export const executeApprovedActionPayloadSchema = z.object({
   actionId: z.string().uuid(),
 });
 
+/**
+ * notify-failure: a scheduler tick failed for good (after its last retry). The
+ * scheduler holds no push keys, so it enqueues this and the agent sends the push.
+ */
+export const notifyFailurePayloadSchema = z.object({
+  /** The tick's queue name, e.g. "morning-brief". */
+  job: z.string().min(1),
+  /** Short reason (first line of the error). */
+  reason: z.string(),
+  failedAt: z.string().datetime(),
+});
+
 /** Cron tick payload (scheduler-internal). */
 export const tickPayloadSchema = z.object({}).passthrough();
 
 export type RunBriefPayload = z.infer<typeof runBriefPayloadSchema>;
 export type RunAlertsPayload = z.input<typeof runAlertsPayloadSchema>;
 export type ExecuteApprovedActionPayload = z.infer<typeof executeApprovedActionPayloadSchema>;
+export type NotifyFailurePayload = z.infer<typeof notifyFailurePayloadSchema>;

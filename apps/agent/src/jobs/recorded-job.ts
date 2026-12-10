@@ -16,6 +16,9 @@ import type { ZodType, ZodTypeDef } from 'zod';
  * process() may instead return `{ failed }`: a final failure the subclass has
  * already handled (e.g. notified the user). It is recorded as FAILED but not
  * thrown, so it is neither retried nor dead-lettered.
+ *
+ * process() can set `run.outcome` (e.g. the notification outcome, "sent to 1
+ * device(s)"); it is stored on the JobRun row whatever the status.
  */
 export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
   abstract readonly name: string;
@@ -36,18 +39,31 @@ export abstract class RecordedJob<TPayload> implements JobHandler<unknown> {
       await this.jobRuns.finish(run.id, 'FAILED', error);
       return;
     }
+    const record: RunRecord = { outcome: null };
     try {
-      const outcome = await this.process(parsed.data, meta);
-      if (outcome?.failed) await this.jobRuns.finish(run.id, 'FAILED', outcome.failed.slice(0, 500));
-      else await this.jobRuns.finish(run.id, 'SUCCEEDED');
+      const result = await this.process(parsed.data, meta, record);
+      if (result?.failed) {
+        await this.jobRuns.finish(run.id, 'FAILED', result.failed.slice(0, 500), record.outcome);
+      } else {
+        await this.jobRuns.finish(run.id, 'SUCCEEDED', null, record.outcome);
+      }
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);
-      await this.jobRuns.finish(run.id, 'FAILED', error.slice(0, 500));
+      await this.jobRuns.finish(run.id, 'FAILED', error.slice(0, 500), record.outcome);
       throw err;
     }
   }
 
-  protected abstract process(payload: TPayload, meta?: JobMeta): Promise<void | HandledFailure>;
+  protected abstract process(
+    payload: TPayload,
+    meta: JobMeta | undefined,
+    run: RunRecord,
+  ): Promise<void | HandledFailure>;
+}
+
+/** What a run reports besides its status; stored on its JobRun row. */
+export interface RunRecord {
+  outcome: string | null;
 }
 
 /** A final failure the job already dealt with: recorded, not retried. */

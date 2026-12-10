@@ -1,7 +1,9 @@
 import { Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import type { EnqueueOptions, JobHandler, JobQueue } from '@agent/core';
 import PgBoss from 'pg-boss';
-import { queuePolicy } from './queue-policies';
+import { pgBossOptions, type PgBossQueueOptions } from './pg-boss-config';
+import { QUEUE_POLICIES, pgBossQueueOptions, queuePolicy } from './queue-policies';
+import { validatePgBossOptions, type SelfCheckResult } from './self-check';
 
 /** The pg-boss surface this adapter uses (a hand-written fake in tests). */
 export type PgBossLike = Pick<
@@ -22,15 +24,6 @@ export type PgBossLike = Pick<
 /** pg-boss's default schema; this adapter never changes it. */
 const PGBOSS_SCHEMA = 'pgboss';
 
-export interface PgBossQueueOptions {
-  connectionString: string;
-  /**
-   * Run pg-boss's cron monitor (timekeeper). Only the scheduler does; the
-   * agent's instance consumes jobs and must not fire schedules.
-   */
-  schedule: boolean;
-}
-
 /**
  * pg-boss implementation of the JobQueue port.
  *
@@ -47,15 +40,50 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(PgBossQueue.name);
   private readonly ready = new Map<string, Promise<void>>();
   private started = false;
+  private lastSelfCheck: SelfCheckResult | null = null;
 
-  constructor(private readonly boss: PgBossLike) {
+  constructor(
+    private readonly boss: PgBossLike,
+    /** The options `boss` was built with (validated by selfCheck()). */
+    private readonly options: PgBoss.ConstructorOptions = pgBossOptions({
+      connectionString: '',
+      schedule: false,
+    }),
+  ) {
     this.boss.on('error', (err) => this.logger.error('pg-boss error', err));
   }
 
   static connect(options: PgBossQueueOptions): PgBossQueue {
-    return new PgBossQueue(
-      new PgBoss({ connectionString: options.connectionString, schedule: options.schedule }),
-    );
+    const bossOptions = pgBossOptions(options);
+    return new PgBossQueue(new PgBoss(bossOptions), bossOptions);
+  }
+
+  /**
+   * Startup self-check: every queue policy and every send-option shape in use
+   * is validated against pg-boss's own rules, and every policy queue is
+   * created/updated in the database. Never throws: returns (and keeps, for
+   * health checks) the list of problems; callers log them loudly.
+   */
+  async selfCheck(): Promise<SelfCheckResult> {
+    const problems = validatePgBossOptions(this.options);
+    for (const name of Object.keys(QUEUE_POLICIES)) {
+      try {
+        await this.ensureQueue(name);
+      } catch (err) {
+        problems.push(`queue ${name}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    this.lastSelfCheck = {
+      ok: problems.length === 0,
+      problems,
+      checkedAt: new Date().toISOString(),
+    };
+    return this.lastSelfCheck;
+  }
+
+  /** The last selfCheck() result; null before it ran. */
+  selfCheckResult(): SelfCheckResult | null {
+    return this.lastSelfCheck;
   }
 
   async onModuleInit(): Promise<void> {
@@ -121,7 +149,12 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     await this.ensureQueue(handler.name);
     await this.boss.work<TPayload>(handler.name, { includeMetadata: true }, async (jobs) => {
       for (const job of jobs) {
-        await handler.handle(job.data, { id: job.id, output: job.output });
+        await handler.handle(job.data, {
+          id: job.id,
+          output: job.output,
+          retryCount: job.retryCount,
+          retryLimit: job.retryLimit,
+        });
       }
     });
     this.logger.log(`registered handler for "${handler.name}"`);
@@ -142,15 +175,7 @@ export class PgBossQueue implements JobQueue, OnModuleInit, OnModuleDestroy {
     const policy = queuePolicy(name);
     if (policy?.deadLetter) await this.ensureQueue(policy.deadLetter);
     // pg-boss 10.4 stores expireInSeconds (not the minutes/hours aliases) for queues.
-    const options = policy && {
-      retryLimit: policy.retryLimit,
-      retryDelay: policy.retryDelay,
-      expireInSeconds: policy.expireInMinutes ? policy.expireInMinutes * 60 : undefined,
-      deadLetter: policy.deadLetter,
-    };
-    const defined = Object.fromEntries(
-      Object.entries(options ?? {}).filter(([, v]) => v !== undefined),
-    ) as Omit<PgBoss.Queue, 'name'>;
+    const defined = pgBossQueueOptions(name) as Omit<PgBoss.Queue, 'name'>;
     await this.boss.createQueue(name, { name, ...defined });
     // createQueue does nothing for an existing queue; updateQueue applies a changed policy.
     if (policy) await this.boss.updateQueue(name, { name, ...defined });

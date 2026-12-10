@@ -4,7 +4,10 @@ import { ConfigModule } from '@nestjs/config';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { LoggerModule } from 'nestjs-pino';
 import { DbModule } from '@agent/db';
-import { QueueModule } from '@agent/queue';
+import { SCHEDULER_DEFAULTS } from '@agent/contracts';
+import { appTimeZone } from '@agent/agent';
+import { QueueModule, TicksModule } from '@agent/queue';
+import { AdminModule } from './admin/admin.module';
 import { ActionsModule } from './actions/actions.module';
 import { AdaptersModule } from './adapters/adapters.module';
 import { BriefModule } from './brief/brief.module';
@@ -41,6 +44,12 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
     }),
     DbModule,
     QueueModule.forRoot({ schedule: false }),
+    // The scheduler's tick jobs, for POST /api/admin/run-tick/:job. The agent never schedules them.
+    TicksModule.forRoot(() => ({
+      APP_TZ: appTimeZone(process.env),
+      MORNING_BRIEF_CRON: SCHEDULER_DEFAULTS.morningBriefCron,
+      DAILY_ALERTS_CRON: SCHEDULER_DEFAULTS.dailyAlertsCron,
+    })),
     AdaptersModule,
     ChatModule,
     BriefModule,
@@ -50,6 +59,7 @@ const WEB_DIST = process.env.WEB_DIST_PATH ?? join(process.cwd(), 'apps', 'web',
     WatchlistModule,
     JobsModule,
     PushModule,
+    AdminModule,
   ],
   controllers: [HealthController],
 })

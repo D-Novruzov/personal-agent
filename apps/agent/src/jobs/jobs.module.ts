@@ -4,7 +4,9 @@ import { ApprovedActionSweep } from './approved-action-sweep';
 import { ExecuteApprovedActionConsumer } from './execute-approved-action.consumer';
 import { JobFailedConsumer } from './job-failed.consumer';
 import { JobsController } from './jobs.controller';
+import { JobNotifier } from './job-notifier';
 import { JobsService } from './jobs.service';
+import { NotifyFailureConsumer } from './notify-failure.consumer';
 import { RunAlertsConsumer } from './run-alerts.consumer';
 import { RunBriefConsumer } from './run-brief.consumer';
 
@@ -16,6 +18,8 @@ import { RunBriefConsumer } from './run-brief.consumer';
     RunAlertsConsumer,
     ExecuteApprovedActionConsumer,
     JobFailedConsumer,
+    NotifyFailureConsumer,
+    JobNotifier,
     ApprovedActionSweep,
     JobsService,
   ],

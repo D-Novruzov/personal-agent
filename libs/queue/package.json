@@ -9,6 +9,7 @@
     "dist"
   ],
   "dependencies": {
+    "@agent/contracts": "workspace:*",
     "@agent/core": "workspace:*",
     "@nestjs/common": "^11.0.0",
     "cron-parser": "^4.9.0",

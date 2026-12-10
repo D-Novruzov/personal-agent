@@ -93,11 +93,19 @@ export interface JobRunRepository {
     id: string,
     status: Exclude<JobRunStatus, 'RUNNING'>,
     error?: string | null,
+    outcome?: string | null,
   ): Promise<JobRun>;
   /** Most recent runs first. */
   recent(limit: number): Promise<JobRun[]>;
   /** Whether `jobName` has a SUCCEEDED run that started at or after `since`. */
   succeededSince(jobName: string, since: Date): Promise<boolean>;
+  /** The most recent run of `jobName`, if any. */
+  lastRun(jobName: string): Promise<JobRun | null>;
+  /**
+   * Marks RUNNING runs of `jobNames` that started before `before` as FAILED
+   * with `error` (their process died: restart, out of memory). Returns how many.
+   */
+  failStale(jobNames: readonly string[], before: Date, error: string): Promise<number>;
 }
 
 /**

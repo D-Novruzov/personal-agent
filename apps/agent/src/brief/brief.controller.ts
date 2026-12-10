@@ -7,9 +7,7 @@ import {
   type RunBriefPayload,
   type RunBriefResponse,
 } from '@agent/contracts';
-import { JOB_NAMES } from '@agent/queue';
-
-export const MANUAL_BRIEF_SINGLETON = { singletonKey: 'brief:manual', singletonSeconds: 120 };
+import { JOB_NAMES, MANUAL_BRIEF_SINGLETON } from '@agent/queue';
 
 @Controller('brief')
 export class BriefController {

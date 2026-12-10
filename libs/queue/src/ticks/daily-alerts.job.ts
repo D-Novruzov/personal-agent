@@ -22,9 +22,9 @@ import type {
   WatchlistRepository,
 } from '@agent/core';
 import { runAlertsPayloadSchema, type RunAlertsPayload } from '@agent/contracts';
-import { JOB_NAMES } from '@agent/queue';
-import { SCHEDULER_CONFIG, type SchedulerConfig } from '../config/env';
-import { DAILY_SLOT_SECONDS } from './morning-brief.job';
+import { JOB_NAMES } from '../job-names';
+import { dailyJobOptions } from '../send-options';
+import { TICK_CONFIG, type TickConfig } from './tick-config';
 
 const num = async (settings: SettingsRepository, key: string, fallback: number) => {
   const v = (await settings.get(key))?.value;
@@ -53,13 +53,18 @@ export class DailyAlertsJob extends ScheduledJob<RunAlertsPayload> {
     @Inject(SETTINGS_REPOSITORY) private readonly settings: SettingsRepository,
     @Inject(WATCHLIST_REPOSITORY) private readonly watchlist: WatchlistRepository,
     @Inject(DEADLINE_REPOSITORY) private readonly deadlines: DeadlineRepository,
-    @Inject(SCHEDULER_CONFIG) private readonly config: SchedulerConfig,
+    @Inject(TICK_CONFIG) private readonly config: TickConfig,
   ) {
     super(queue, runs);
     this.cron = config.DAILY_ALERTS_CRON;
   }
 
-  protected async payload(now: Date): Promise<RunAlertsPayload> {
+  protected payload(now: Date): Promise<RunAlertsPayload> {
+    return this.alertsPayload(now);
+  }
+
+  /** The run-alerts payload as of `now` (also used by "Run alerts now"). */
+  async alertsPayload(now: Date): Promise<RunAlertsPayload> {
     const [defaultPct, warningHours, items, open] = await Promise.all([
       num(this.settings, 'alertDropPctDefault', DEFAULT_DROP_ALERT_PCT),
       num(this.settings, 'deadlineWarningHours', DEFAULT_DEADLINE_WARNING_HOURS),
@@ -85,9 +90,10 @@ export class DailyAlertsJob extends ScheduledJob<RunAlertsPayload> {
 
   /** One alert run per local day. */
   protected override enqueueOptions(now: Date): EnqueueOptions {
-    return {
-      singletonKey: `alerts:${localDate(now, this.config.APP_TZ)}`,
-      singletonSeconds: DAILY_SLOT_SECONDS,
-    };
+    return dailyJobOptions(`alerts:${localDate(now, this.config.APP_TZ)}`);
+  }
+
+  protected override dailyTimeZone(): string {
+    return this.config.APP_TZ;
   }
 }

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { previousRun } from './cron';
 import { JOB_NAMES } from './job-names';
+import { ARCHIVE_COMPLETED_AFTER_SECONDS, pgBossOptions } from './pg-boss-config';
 import { PgBossQueue, type PgBossLike } from './pg-boss-queue';
 import { QUEUE_POLICIES } from './queue-policies';
+import { validatePgBossOptions } from './self-check';
+import { DAILY_SLOT_SECONDS } from './send-options';
 
 /** Hand-written pg-boss stand-in: records queue definitions and sends. */
 class FakeBoss {
@@ -63,6 +66,7 @@ describe('queue policies (pg-boss 10.4 createQueue + updateQueue)', () => {
         deadLetter: 'job-failed',
       },
       'job-failed': { retryLimit: 0, expireInMinutes: 5 },
+      'notify-failure': { retryLimit: 2, retryDelay: 60, expireInMinutes: 5 },
     });
   });
 
@@ -152,5 +156,57 @@ describe('hasLiveJob (re-enqueue sweep)', () => {
       /FROM pgboss\.job WHERE name = \$1 AND singleton_key = \$2 AND state < 'completed'/,
     );
     expect(boss.sql[0]!.values).toEqual([JOB_NAMES.EXECUTE_APPROVED_ACTION, 'action:a1']);
+  });
+});
+
+describe("pg-boss options and the startup self-check (pg-boss's own validation)", () => {
+  it('both containers archive completed jobs after 2 days, longer than the one-day slot', () => {
+    for (const schedule of [true, false]) {
+      expect(pgBossOptions({ connectionString: 'postgres://x', schedule })).toMatchObject({
+        schedule,
+        archiveCompletedAfterSeconds: 172_800,
+      });
+    }
+    expect(DAILY_SLOT_SECONDS).toBeLessThanOrEqual(ARCHIVE_COMPLETED_AFTER_SECONDS);
+  });
+
+  it('accepts every queue policy and send option with our options', () => {
+    expect(
+      validatePgBossOptions(pgBossOptions({ connectionString: 'postgres://x', schedule: false })),
+    ).toEqual([]);
+  });
+
+  it('reports the production bug with the pg-boss default archive interval (12 h)', () => {
+    const problems = validatePgBossOptions({ connectionString: 'postgres://x', schedule: false });
+    expect(problems).toContain(
+      'send run-brief {"singletonKey":"brief:2026-01-01","singletonSeconds":86400}: throttling interval 86400s cannot exceed archive interval 43200s',
+    );
+    expect(problems.some((p) => p.startsWith('send run-alerts'))).toBe(true);
+  });
+
+  it('selfCheck() also creates every policy queue and keeps the result', async () => {
+    const boss = new FakeBoss();
+    const queue = new PgBossQueue(
+      boss as unknown as PgBossLike,
+      pgBossOptions({ connectionString: 'postgres://x', schedule: false }),
+    );
+    expect(queue.selfCheckResult()).toBeNull();
+    const result = await queue.selfCheck();
+    expect(result).toMatchObject({ ok: true, problems: [] });
+    expect(new Set(boss.created.map((c) => c.name))).toEqual(new Set(Object.keys(QUEUE_POLICIES)));
+    expect(queue.selfCheckResult()).toBe(result);
+  });
+
+  it('selfCheck() reports a queue pg-boss refuses to create', async () => {
+    const boss = new FakeBoss();
+    boss.createQueue = async (name: string) => {
+      if (name === 'run-alerts') throw new Error('permission denied');
+    };
+    const result = await new PgBossQueue(
+      boss as unknown as PgBossLike,
+      pgBossOptions({ connectionString: 'postgres://x', schedule: false }),
+    ).selfCheck();
+    expect(result.ok).toBe(false);
+    expect(result.problems).toEqual(['queue run-alerts: permission denied']);
   });
 });

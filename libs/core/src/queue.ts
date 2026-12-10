@@ -34,6 +34,19 @@ export interface JobMeta {
   id: string;
   /** Dead-letter jobs: what the failed job's handler threw (pg-boss `output`). */
   output?: unknown;
+  /** Earlier attempts of this job (0 on the first attempt). */
+  retryCount?: number;
+  /** Retries the queue policy allows after the first attempt. */
+  retryLimit?: number;
+}
+
+/**
+ * Whether this attempt is the job's last one: if it fails, pg-boss will not
+ * retry it. Without metadata (direct calls, catch-up) every attempt is final.
+ */
+export function isFinalAttempt(meta?: Pick<JobMeta, 'retryCount' | 'retryLimit'>): boolean {
+  if (meta?.retryCount === undefined || meta.retryLimit === undefined) return true;
+  return meta.retryCount >= meta.retryLimit;
 }
 
 /** A typed consumer for a single job name. */

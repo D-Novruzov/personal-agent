@@ -75,6 +75,12 @@ export interface JobRun {
   finishedAt: Date | null;
   status: JobRunStatus;
   error: string | null;
+  /**
+   * What the run produced, one line: for a tick what it enqueued ("enqueued
+   * run-brief", "skipped: already ran today"), for an agent run its
+   * notification outcome ("sent to 1 device(s)", "nothing to notify", "push failed: …").
+   */
+  outcome: string | null;
 }
 
 /**
